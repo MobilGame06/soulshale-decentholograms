@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 pub const TOKEN_LEN: usize = 64;
 /// API requests a session may make per window.
 pub const RATE_LIMIT: usize = 60;
+/// Asset requests (preview files) a session may make per window.
+pub const ASSET_RATE_LIMIT: usize = 600;
 /// The rate limit window.
 pub const RATE_WINDOW: Duration = Duration::from_secs(60);
 
@@ -107,6 +109,17 @@ pub struct Session {
     pub last_active: Instant,
     /// Times of the requests inside the rate window.
     hits: VecDeque<Instant>,
+    /// Times of the asset requests inside the rate window.
+    asset_hits: VecDeque<Instant>,
+}
+
+/// Which rate limit a request counts against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bucket {
+    /// The API: [`RATE_LIMIT`] per window.
+    Api,
+    /// The asset files of the preview: [`ASSET_RATE_LIMIT`] per window.
+    Assets,
 }
 
 /// What a lookup tells the caller.
@@ -196,6 +209,7 @@ impl SessionStore {
             owner,
             last_active: now,
             hits: VecDeque::new(),
+            asset_hits: VecDeque::new(),
         });
         Ok(token)
     }
@@ -226,21 +240,29 @@ impl SessionStore {
     /// Looks a token up and records one request: refreshes the idle time and applies the rate
     /// limit. `None` for an unknown or expired token.
     pub fn touch(&mut self, token: &str, now: Instant) -> Option<Touch> {
+        self.touch_in(token, now, Bucket::Api)
+    }
+
+    /// Like [`SessionStore::touch`], counting against the limit of `bucket`.
+    pub fn touch_in(&mut self, token: &str, now: Instant, bucket: Bucket) -> Option<Touch> {
         let i = self.position(token)?;
         if now.saturating_duration_since(self.sessions[i].last_active) >= self.idle {
             self.sessions.remove(i);
             return None;
         }
         let s = &mut self.sessions[i];
-        while s
-            .hits
+        let (hits, limit) = match bucket {
+            Bucket::Api => (&mut s.hits, RATE_LIMIT),
+            Bucket::Assets => (&mut s.asset_hits, ASSET_RATE_LIMIT),
+        };
+        while hits
             .front()
             .is_some_and(|t| now.saturating_duration_since(*t) >= RATE_WINDOW)
         {
-            s.hits.pop_front();
+            hits.pop_front();
         }
-        if s.hits.len() >= RATE_LIMIT {
-            let wait = s.hits.front().map_or(1, |t| {
+        if hits.len() >= limit {
+            let wait = hits.front().map_or(1, |t| {
                 RATE_WINDOW
                     .saturating_sub(now.saturating_duration_since(*t))
                     .as_secs()
@@ -248,7 +270,7 @@ impl SessionStore {
             });
             return Some(Touch::Limited(wait));
         }
-        s.hits.push_back(now);
+        hits.push_back(now);
         s.last_active = now;
         Some(Touch::Ok(s.owner.clone()))
     }

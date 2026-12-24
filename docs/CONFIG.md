@@ -41,10 +41,27 @@ only runs while a session is open. Changes of `bind` and `port` apply the next t
 | `editor.session-minutes` | 30 | minutes without a request until a session ends, 1..1440 |
 | `editor.max-sessions` | 8 | sessions at once, 1..64 |
 | `editor.allow-delete` | true | `false`: the editor cannot delete holograms |
+| `editor.assets` | true | `false`: the editor never downloads or serves Minecraft assets (items, heads and mobs are then drawn as plain placeholders) |
+| `editor.client-jar` | empty | path of a Minecraft client jar you placed by hand (relative: inside the plugin folder); it is used instead of downloading one |
+| `editor.assets-cache` | `cache` | folder for the downloaded client jar and the skin cache; relative paths are inside the plugin folder, `..` is refused |
+
+### Minecraft assets
+
+The editor preview draws items, blocks, player heads, mobs and the game font from the Minecraft
+client resources. These files are not part of this plugin and are never distributed with it. On
+the first use the plugin downloads the client jar of the server's Minecraft version from Mojang
+(`piston-meta.mojang.com` and `piston-data.mojang.com`, through the system `curl`, verified with the
+SHA-1 from the version manifest) and caches it in `editor.assets-cache`. The assets are subject to
+the Minecraft EULA; they are only shown to the editor session and nothing is written to the
+holograms. Set `editor.assets: false` to switch this off, or `editor.client-jar` to use a jar you
+provide. Player skins for `#HEAD:` lines are fetched only from `textures.minecraft.net`, at most 10
+lookups per minute, and cached for 24 hours. A failed download is retried at the earliest after 10
+minutes.
 
 The page and the API speak plain HTTP. For a server reachable from the internet put a reverse proxy
 with HTTPS in front and set `public-url`, or keep `bind: 127.0.0.1` and use a tunnel. The token in
-the link is 256 bits of randomness; every session is limited to 60 requests per minute.
+the link is 256 bits of randomness; every session is limited to 60 API requests per minute (the asset files of the preview have their own
+limit of 600 per minute).
 
 ## damage-display / healing-display
 

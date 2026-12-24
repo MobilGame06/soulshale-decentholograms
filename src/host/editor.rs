@@ -138,6 +138,10 @@ impl Backend for HostBackend {
             .unwrap_or_else(|_| "unknown".to_owned())
     }
 
+    fn data_dir(&self) -> Option<std::path::PathBuf> {
+        soulshale_plugin::data_dir().ok()
+    }
+
     fn server_name(&self) -> String {
         soulshale_plugin::server::version()
             .map(|v| v.software)

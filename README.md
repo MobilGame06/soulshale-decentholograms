@@ -23,6 +23,10 @@ only started while a session is open (`editor:` in `config.yml`; set `public-url
 is behind a proxy or a different address). See [docs/COMMANDS.md](docs/COMMANDS.md) and
 [docs/EDITOR-API.md](docs/EDITOR-API.md).
 
+The editor preview draws items, heads and mobs with the Minecraft client resources. These are
+downloaded from Mojang on first use (or read from a client jar you provide), are not distributed
+with this plugin and are subject to the Minecraft EULA; `editor.assets: false` switches that off.
+
 ## Status: 1.0.0
 
 Everything described in [docs/FEATURES.md](docs/FEATURES.md) is implemented and covered by 1200+ unit

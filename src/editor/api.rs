@@ -15,8 +15,8 @@ use super::apply::{self, ApplyEnv};
 use super::http::{Method, Request, Response};
 use super::json::{self as hjson, ACTION_TYPES, FLAG_HELP, FieldError};
 use super::service::Shared;
-use super::session::{Owner, Touch, looks_like_token};
-use super::{TeleportFailure, assets};
+use super::session::{Bucket, Owner, Touch, looks_like_token};
+use super::{TeleportFailure, assets, pages};
 use crate::commands::args::MAX_COORD;
 use crate::commands::cx::MAX_NAME_LEN;
 use crate::model::ClickType;
@@ -80,12 +80,17 @@ pub fn handle(shared: &Arc<Shared>, req: &Request) -> Response {
     if !looks_like_token(token) {
         return Response::empty(404);
     }
+    let bucket = if rest.first() == Some(&"assets") {
+        Bucket::Assets
+    } else {
+        Bucket::Api
+    };
     let touch = {
         let mut s = shared
             .sessions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        s.touch(token, Instant::now())
+        s.touch_in(token, Instant::now(), bucket)
     };
     let owner = match touch {
         None => return Response::empty(404),
@@ -112,25 +117,39 @@ fn route(
     match rest {
         [""] => {
             if get {
-                Response::asset("text/html; charset=utf-8", assets::INDEX_HTML)
+                Response::asset("text/html; charset=utf-8", pages::INDEX_HTML)
             } else {
                 wrong_method()
             }
         }
         ["app.css"] => {
             if get {
-                Response::asset("text/css; charset=utf-8", assets::APP_CSS)
+                Response::asset("text/css; charset=utf-8", pages::APP_CSS)
             } else {
                 wrong_method()
             }
         }
         ["app.js"] => {
             if get {
-                Response::asset("text/javascript; charset=utf-8", assets::APP_JS)
+                Response::asset("text/javascript; charset=utf-8", pages::APP_JS)
             } else {
                 wrong_method()
             }
         }
+        [name @ ("mc-assets.js" | "mc3d.js" | "mobs.js" | "mcfont.js")] => {
+            if get {
+                let text = match *name {
+                    "mc-assets.js" => pages::MC_ASSETS_JS,
+                    "mc3d.js" => pages::MC3D_JS,
+                    "mobs.js" => pages::MOBS_JS,
+                    _ => pages::MCFONT_JS,
+                };
+                Response::asset("text/javascript; charset=utf-8", text)
+            } else {
+                wrong_method()
+            }
+        }
+        ["assets", tail @ ..] => assets::route(&shared.assets, req, tail),
         ["api", "state"] if get => state(shared, owner),
         ["api", "poll"] if get => poll(shared, req, token),
         ["api", "hologram", name] if get => hologram(shared, name),
@@ -167,11 +186,12 @@ fn can(check: &dyn Fn(&str) -> bool, node: &str) -> bool {
 
 fn state(shared: &Arc<Shared>, owner: &Owner) -> Response {
     let owner = owner.clone();
-    let built = on_server(shared, move |s| build_state(s, &owner));
+    let assets = shared.assets.status().summary();
+    let built = on_server(shared, move |s| build_state(s, &owner, assets));
     built.map_or_else(internal, |v| Response::json(200, &v))
 }
 
-fn build_state(s: &Shared, owner: &Owner) -> Value {
+fn build_state(s: &Shared, owner: &Owner, assets: Value) -> Value {
     let core = s.backend.core();
     let cfg = &core.config;
     let registry = s.backend.registry();
@@ -224,6 +244,7 @@ fn build_state(s: &Shared, owner: &Owner) -> Value {
             "worlds": s.backend.world_names(),
         },
         "user": {"name": owner.name(), "console": *owner == Owner::Console, "can": user_can},
+        "assets": assets,
         "revision": revision,
         "limits": {
             "maxName": MAX_NAME_LEN,

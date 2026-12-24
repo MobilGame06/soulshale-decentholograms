@@ -55,13 +55,32 @@ a small head or an entity; click the type button to convert it.
 strikethrough, obfuscated text, gradients, rainbow, `&u`, and the built-in animations `colors`,
 `wave`, `burn`, `typewriter` and `scroll` on a 50 ms tick with the same step arithmetic as the
 plugin. Custom animation files are not known to the page and show their plain text. Line spacing is
-proportional to the line heights, items, heads and entities are drawn as labelled placeholders,
-and the origin marker moves with "down origin". Placeholders show sample values (`{player}` is
+proportional to the line heights and the origin marker moves with "down origin". With the Minecraft
+assets (see below) the text uses the real bitmap font with the game's formatting (colours, bold,
+italic, underline, strikethrough, obfuscated, shadow) and the text display background, drawn at an
+integer scale; `#ICON` lines show the item like a dropped item (spinning and bobbing, enchanted
+glint), `#HEAD` and `#SMALLHEAD` show the item as worn on a head (helmets as armor, skulls, player heads
+with the skin of a name or a Base64 texture), and `#ENTITY` lines show the mob model. Click such a
+line to open a larger view that you can rotate (drag or arrow keys), zoom (wheel or plus and minus) and
+switch between "In the world", "Inventory" and "On a head". Without the assets, items, heads and
+mobs are drawn as labelled placeholders and the text uses a monospace font. Placeholders show sample values (`{player}` is
 Steve, `{page}`, `{pages}`, a few common `%papi%` ones); the **Rendered / Raw** segmented control
 shows the text as stored. Animated previews have a pause button; with "reduce motion" set on the
 device the preview starts paused.
 Click a preview line to jump to its editor row. Below the preview a list shows what each click type
 does on this page.
+
+**Minecraft assets.** The chip in the top bar shows the state of the assets: ready, downloading with
+a percentage, off, or an error with the message. When they are missing the bar shows a
+**Download Minecraft assets** button; the plugin then downloads the client jar of the server's
+Minecraft version from Mojang, verifies it and keeps it in `plugins/soulshale-decentholograms/cache/`
+(or uses `editor.client-jar`, a jar you placed by hand). The page only receives textures, models and
+fonts for drawing the preview. The files are Mojang's property: the plugin and this repository do not
+contain or redistribute them, they are fetched from Mojang's servers on your server, subject to the
+Minecraft EULA, and they are never sent anywhere else. `editor.assets: false` turns the feature off
+and the editor keeps its placeholders. With assets, the **Browse** buttons of item, head and entity
+lines open a searchable grid with real icons and mob pictures (the plain text field and its list stay
+available).
 
 **Click actions.** Four columns (left, right, shift left, shift right). Every action has a type, an
 argument and a help text. `SOUND` has name, volume and pitch, `TELEPORT` world and coordinates,
@@ -177,4 +196,6 @@ Import takes such a text and a name and creates a draft. Only the current file f
 | `conflict` | Someone changed it. Use See diff, then Keep mine or Use theirs |
 | `forbidden` | The message names the missing permission node of your account |
 | `limit` | A page, line, action or text length limit of the server was hit |
-| Texts look different in the game | The preview is an approximation: fonts, spacing and the head and entity models are not rendered |
+| Texts look different in the game | Without the Minecraft assets the preview is an approximation (monospace font, placeholder icons). Download the assets from the top bar for the real font and models. Resource packs, per-player skins and custom model data are not applied |
+| Assets stay "missing" or show an error | The server needs outbound HTTPS to `piston-meta.mojang.com` and `piston-data.mojang.com`; or place the client jar by hand and set `editor.client-jar`. Downloads are retried after ten minutes |
+| An item or mob shows a placeholder | The preview has no model for it (new mobs, some special blocks such as the dragon head details or banners with patterns are simplified) |

@@ -319,6 +319,8 @@ pub struct Response {
     pub body: Vec<u8>,
     /// `Retry-After` seconds for 429.
     pub retry_after: Option<u64>,
+    /// `Cache-Control: private, max-age=3600` instead of `no-store` (asset files only).
+    pub private_cache: bool,
 }
 
 impl Response {
@@ -330,6 +332,7 @@ impl Response {
             content_type: "application/json; charset=utf-8",
             body: serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec()),
             retry_after: None,
+            private_cache: false,
         }
     }
 
@@ -341,6 +344,19 @@ impl Response {
             content_type,
             body: text.as_bytes().to_vec(),
             retry_after: None,
+            private_cache: false,
+        }
+    }
+
+    /// A binary answer; `cache` lets the browser keep it for an hour (asset files).
+    #[must_use]
+    pub fn bytes(content_type: &'static str, body: Vec<u8>, cache: bool) -> Response {
+        Response {
+            status: 200,
+            content_type,
+            body,
+            retry_after: None,
+            private_cache: cache,
         }
     }
 
@@ -352,6 +368,7 @@ impl Response {
             content_type: "",
             body: Vec::new(),
             retry_after: None,
+            private_cache: false,
         }
     }
 
@@ -379,6 +396,7 @@ pub const fn reason(status: u16) -> &'static str {
         429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
+        502 => "Bad Gateway",
         503 => "Service Unavailable",
         505 => "HTTP Version Not Supported",
         _ => "Status",
@@ -386,15 +404,21 @@ pub const fn reason(status: u16) -> &'static str {
 }
 
 /// The content security policy of every answer.
-pub const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
+pub const CSP: &str =
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:";
 
 /// The bytes of an answer, with the security headers.
 #[must_use]
 pub fn render(resp: &Response) -> Vec<u8> {
     let mut head = format!(
-        "HTTP/1.1 {} {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: {CSP}\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nContent-Length: {}\r\n",
+        "HTTP/1.1 {} {}\r\nConnection: close\r\nCache-Control: {}\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: {CSP}\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nContent-Length: {}\r\n",
         resp.status,
         reason(resp.status),
+        if resp.private_cache && resp.status == 200 {
+            "private, max-age=3600"
+        } else {
+            "no-store"
+        },
         resp.body.len()
     );
     if !resp.content_type.is_empty() {

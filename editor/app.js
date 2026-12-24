@@ -804,6 +804,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function loadState(first) {
   const st = await api.call('GET', 'state');
   S.st = st; S.revision = st.revision;
+  if (MCA && st.assets && st.assets.state) MCA.apply(st.assets);
   S.orig = {};
   for (const hg of st.holograms) S.orig[hg.name] = normH(hg);
   if (first) {
@@ -902,7 +903,7 @@ function closePop() {
 }
 function placeAt(el, x, y, anchor) {
   el.style.left = '0px'; el.style.top = '0px';
-  const r = el.getBoundingClientRect();
+  const r = { width: el.offsetWidth, height: el.offsetHeight };
   let px = x, py = y;
   if (px + r.width > innerWidth - 8) px = Math.max(8, innerWidth - r.width - 8);
   if (py + r.height > innerHeight - 8) py = anchor ? Math.max(8, anchor.top - r.height - 4) : Math.max(8, innerHeight - r.height - 8);
@@ -1040,6 +1041,7 @@ function renderTopbar() {
     const conn = S.net.ok ? (S.loaded ? ['ok', 'Connected'] : ['warn', 'Connecting']) : ['err', 'Offline'];
     tb.appendChild(h('span', { class: 'chip ' + (S.net.ok ? 'ok' : 'err'), title: 'Server revision ' + S.revision }, h('span', { class: 'dot ' + conn[0] }), conn[1], S.loaded ? h('span', { class: 'hide-sm' }, ' \u00b7 rev ' + S.revision) : null));
     tb.appendChild(h('div', { class: 'spacer' }));
+    const ac = assetsChip(); if (ac) tb.appendChild(ac);
     if (st && st.user) tb.appendChild(h('span', { class: 'chip hide-sm', title: 'Changes are checked against this user\'s permissions' }, icon('user', 12), st.user.name + (st.user.console ? ' (console)' : '')));
     if (n) tb.appendChild(h('span', { class: 'chip warn hide-sm', title: 'Holograms with unsaved changes' }, n + ' unsaved'));
     tb.appendChild(h('div', { class: 'tb-group' },
@@ -1652,7 +1654,8 @@ function entityEditor(id, base) {
   const l = getp(workH(id), base); const cur = lineBody(l.content).toUpperCase();
   const types = S.st.catalog.entityTypes.slice(); if (cur && !types.includes(cur)) types.unshift(cur);
   const sel = h('select', { class: 'sel-in', 'aria-label': 'Entity type', onchange: () => mutate(id, x => { setp(x, base + '.content', '#ENTITY: ' + sel.value); }, { key: id + base }) }, types.map(t => h('option', { value: t, selected: t === cur }, t)));
-  return h('div', { class: 'fld', 'data-p': base + '.content' }, sel, h('div', { class: 'hint' }, 'A mob that stands in the hologram (no AI). Only types the server supports are listed.'));
+  const browse = h('button', { class: 'btn sm tint', type: 'button', title: 'Browse mobs with pictures', onclick: ev => { if (!mcReady()) { assetsPop(ev.currentTarget); return; } iconPicker(ev.currentTarget, 'entity', sel.value, n => { sel.value = n.toUpperCase(); sel.dispatchEvent(new Event('change')); }); } }, icon('search', 14), 'Browse');
+  return h('div', { class: 'fld', 'data-p': base + '.content' }, h('div', { class: 'pickrow' }, sel, browse), h('div', { class: 'hint' }, 'A mob that stands in the hologram (no AI). Only types the server supports are listed.'));
 }
 function itemEditor(id, base, type) {
   const l = getp(workH(id), base); const it = parseItem(lineBody(l.content));
@@ -1666,7 +1669,8 @@ function itemEditor(id, base, type) {
   const nbt = h('input', { class: 'inp mono', value: it.nbt, placeholder: '{CustomModelData:1}  (without braces: CustomModelData:1)', spellcheck: 'false', 'aria-label': 'Item NBT', oninput: () => { it.nbt = nbt.value.trim().replace(/^\{|\}$/g, ''); write(); } });
   const ench = h('input', { type: 'checkbox', role: 'switch', checked: it.enchanted, onchange: () => { it.enchanted = ench.checked; write(); } });
   return h('div', { class: 'itemrow', 'data-p': base + '.content' },
-    h('div', { class: 'fld' }, h('label', null, type === 'icon' ? 'Item (spins like a dropped item)' : type === 'head' ? 'Block or item worn on the head' : 'Block or item on a small head'), mat),
+    h('div', { class: 'fld' }, h('label', null, type === 'icon' ? 'Item (spins like a dropped item)' : type === 'head' ? 'Block or item worn on the head' : 'Block or item on a small head'),
+      h('div', { class: 'pickrow' }, mat, h('button', { class: 'btn sm tint', type: 'button', title: 'Browse items with pictures', onclick: ev => { if (!mcReady()) { assetsPop(ev.currentTarget); return; } iconPicker(ev.currentTarget, 'item', mat.value, n => { mat.value = n; mat.dispatchEvent(new Event('input')); }); } }, icon('search', 14), 'Browse'))),
     h('div', { class: 'fld' }, h('label', null, 'Options'), h('label', { class: 'sw', style: 'min-height:2rem' }, ench, h('span', { class: 'track' }), h('span', null, 'Enchanted glint'))),
     h('div', { class: 'full' }, headWrap),
     h('div', { class: 'fld full' }, h('label', null, 'Item data (NBT), optional'), nbt));
@@ -1951,6 +1955,171 @@ function describeAction(a) {
   }
 }
 
+/* ===================== Minecraft rendering (assets, 3D items, mobs, bitmap font) ===================== */
+const MCA = window.MCAssets, M3 = window.MC3D, MF = window.MCFont;
+const mcMobs = () => window.MCMobs;
+const mcReady = () => !!(MCA && M3 && MCA.ready);
+const fontReady = () => !!(MF && MCA && MCA.ready && MF.ready);
+const matId = s => String(s || '').trim().toLowerCase().replace(/^minecraft:/, '');
+S.pvCache = new Map(); S.pvUsed = new Set();
+S.assets = { state: 'unknown', version: '', message: '', progress: 0 };
+if (MCA) {
+  S.assets = MCA.info;
+  MCA.onchange(s => { const was = S.assets.state; S.assets = s; if (was !== s.state || s.state === 'downloading') renderTopbar(); if (was !== s.state && S.sel) renderPreview(false); });
+  if (MF) MF.onready(() => { if (S.sel) renderPreview(false); });
+}
+function skinKey(v) {
+  v = String(v || '').trim(); if (!v) return '';
+  if (!S.raw) v = v.replace(/\{player\}|%player_name%|%player%/gi, 'Steve');
+  if (/^HEADDATABASE_/i.test(v) || /^%.*%$/.test(v) || /\{[a-z_]+\}/i.test(v)) return 'Steve';
+  return v;
+}
+/* what to draw for a #ICON / #HEAD / #SMALLHEAD / #ENTITY line: {kind, id, spec, w, h, label} */
+function threeSpec(t, content) {
+  if (t === 'entity') {
+    const id = lineBody(content).toLowerCase(), mm = mcMobs(), mob = mm && mm.get ? mm.get(id) : null;
+    const hh = mob ? Math.max(0.4, mob.height || 1) : 1.6, ww = mob ? Math.max(0.3, mob.width || 0.6) : 0.6;
+    const sz = clamp(Math.round(Math.max(hh, ww * 1.3) * 50), 48, 132);
+    return { kind: 'entity', id, mob, w: sz, h: sz, label: id.toUpperCase() };
+  }
+  const it = parseItem(lineBody(content)), id = matId(it.material);
+  const size = t === 'icon' ? 56 : t === 'head' ? 60 : 36;
+  const spec = { id, context: t === 'icon' ? 'ground' : 'head', enchanted: it.enchanted, spin: t === 'icon' && !S.paused, bob: t === 'icon' && !S.paused };
+  if (/^player_head$/.test(id)) spec.skin = skinKey(it.head) || 'Steve';
+  return { kind: 'item', id, spec, w: size, h: size, it, label: it.material + (it.head ? ' (' + (S.raw ? it.head : it.head.replace(/\{player\}/g, 'Steve')).slice(0, 14) + ')' : '') + (it.enchanted ? ' *' : '') };
+}
+function mc3dLine(li, t, content) {
+  const key = li + '|3d|' + content + '|' + S.raw + '|' + S.paused + '|' + (mcReady() ? 1 : 0) + '|' + (mcMobs() ? 1 : 0);
+  S.pvUsed.add(key);
+  const hit = S.pvCache.get(key); if (hit) return hit.el;
+  const sp = threeSpec(t, content);
+  const wrap = h('div', { class: 'ph-item' });
+  const ph = () => itemSvg(t === 'entity' ? 'entity' : t, sp.kind === 'entity' ? sp.label : sp.it.material);
+  let view = null;
+  if (mcReady() && !(sp.kind === 'entity' && !sp.mob)) {
+    const cv = h('canvas', { class: 'mc3d', width: sp.w, height: sp.h, role: 'img', 'aria-label': (t === 'entity' ? 'Mob ' : t === 'icon' ? 'Item ' : 'Head ') + sp.label });
+    cv.style.width = sp.w + 'px'; cv.style.height = sp.h + 'px';
+    wrap.appendChild(cv);
+    view = M3.view(cv, { width: sp.w, height: sp.h, pitch: sp.kind === 'entity' ? 6 : 0, yaw: sp.kind === 'entity' ? 22 : 0 });
+    const p = sp.kind === 'entity' ? view.setEntity(sp.id, { yaw: 22 }) : view.setItem(sp.spec);
+    p.then(ok => { if (!ok && cv.parentNode === wrap) { wrap.replaceChild(ph(), cv); wrap.title = 'No model found, showing a placeholder'; } });
+  } else {
+    wrap.appendChild(ph());
+    if (sp.kind === 'entity' && !sp.mob && mcReady()) wrap.title = 'No 3D model for this mob yet';
+  }
+  wrap.appendChild(h('span', { class: 'ph-lab' }, sp.label));
+  S.pvCache.set(key, { el: wrap, view });
+  return wrap;
+}
+function mcRuns(content, ctx) {
+  let t = applyReplacements(content, ctx.replacements);
+  t = applyBuiltins(t, ctx); t = expandAnims(t, ctx.tick, 0); t = colorPass(t, ctx.tick);
+  return legacyRuns(t);
+}
+function mcTextLine(li, content, ctx) {
+  const runs = mcRuns(content, ctx);
+  const plain = runs.map(r => r.t).join('');
+  const anim = runs.some(r => r.k);
+  const key = li + '|t|' + JSON.stringify(runs) + (anim ? '|' + (ctx.tick >> 1) : '') + '|' + ((($('#pv') || {}).clientWidth || 360) >> 4);
+  S.pvUsed.add(key);
+  const hit = S.pvCache.get(key); if (hit) return hit.el;
+  const k = Math.ceil(window.devicePixelRatio || 1);
+  const pvw = ($('#pv') || {}).clientWidth || 360, wide = MF.measure([runs.length ? runs : [{ t: ' ' }]]).width + 4;
+  const s = wide * 2 > pvw - 56 ? 1 : 2;                                    // integer scale only: drop to 1x when a line is too wide
+  const cv = MF.render([runs.length ? runs : [{ t: ' ' }]], { scale: s * k, seed: ctx.tick });
+  cv.style.width = Math.round(cv.mcW * s) + 'px'; cv.style.height = Math.round(cv.mcH * s) + 'px';
+  cv.className = 'mcfont'; cv.setAttribute('aria-hidden', 'true');
+  const el = h('div', { class: 'mcl', role: 'img', 'aria-label': plain || 'Blank line' }, cv, h('span', { class: 'sr-only' }, plain));
+  S.pvCache.set(key, { el, view: null });
+  return el;
+}
+function pvSweep() {
+  S.pvCache.forEach((v, k) => { if (!S.pvUsed.has(k)) { if (v.view) v.view.dispose(); S.pvCache.delete(k); } });
+  S.pvUsed = new Set();
+}
+function pvClear() { S.pvCache.forEach(v => { if (v.view) v.view.dispose(); }); S.pvCache.clear(); S.pvUsed = new Set(); }
+
+/* ---- inspector popover: bigger interactive view of one line ---- */
+function openInspector(l, t, anchor) {
+  if (!mcReady()) return;
+  const sp = threeSpec(t, l.content); if (sp.kind === 'entity' && !sp.mob) return;
+  const size = Math.min(300, Math.max(220, innerWidth - 64));
+  const cv = h('canvas', { class: 'insp-cv', width: size, height: size, tabindex: '0', role: 'img', 'aria-label': '3D view of ' + sp.label + '. Drag or use the arrow keys to rotate, scroll or press plus and minus to zoom.' });
+  cv.style.width = size + 'px'; cv.style.height = size + 'px';
+  const view = M3.view(cv, { width: size, height: size, interactive: true, yaw: 20, pitch: 12 });
+  const load = ctxName => sp.kind === 'entity' ? view.setEntity(sp.id, { yaw: 20 }) : view.setItem(Object.assign({}, sp.spec, { context: ctxName, spin: false, bob: false }));
+  let cur = sp.kind === 'item' ? (t === 'icon' ? 'ground' : 'head') : null;
+  const seg = sp.kind === 'item' ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Where to show the item' }, [['ground', 'In the world'], ['gui', 'Inventory'], ['head', 'On a head']].map(([c, lab]) =>
+    h('button', { type: 'button', 'aria-pressed': c === cur ? 'true' : 'false', onclick: ev => { cur = c; $$('button', ev.currentTarget.parentNode).forEach(b => b.setAttribute('aria-pressed', b === ev.currentTarget ? 'true' : 'false')); view.setCamera({ yaw: 20, pitch: 12, zoom: 1 }); load(c); } }, lab))) : null;
+  const body = h('div', { class: 'insp' }, h('h4', null, sp.label), cv, seg,
+    h('div', { class: 'row insp-f' }, h('span', { class: 'hint' }, 'Drag to rotate, scroll to zoom'), h('span', { class: 'spacer' }), h('button', { class: 'btn sm', type: 'button', onclick: () => view.setCamera({ yaw: 20, pitch: 12, zoom: 1 }) }, 'Reset view')));
+  load(cur);
+  popover(anchor, body, 'inspector', () => view.dispose());
+}
+
+/* ---- top bar chip ---- */
+function assetsChip() {
+  if (!MCA) return null;
+  const a = S.assets;
+  if (a.state === 'unknown') return null;
+  const mk = (cls, txt, title) => h('button', { class: 'chip chipbtn ' + cls + ' hide-sm', type: 'button', 'data-k': 'assets', title, 'aria-label': 'Minecraft assets: ' + txt, 'aria-haspopup': 'dialog', onclick: ev => assetsPop(ev.currentTarget) }, h('span', { class: 'dot ' + (cls === 'ok' ? 'ok' : cls === 'err' ? 'err' : 'warn') }), txt);
+  if (a.state === 'ready') return mk('ok', 'Assets', 'Minecraft assets ready' + (a.version ? ' (' + a.version + ')' : ''));
+  if (a.state === 'downloading') return mk('acc', 'Assets ' + Math.round((a.progress || 0) * 100) + '%', 'Downloading the Minecraft client files');
+  if (a.state === 'missing') return h('button', { class: 'btn tint sm hide-sm', type: 'button', 'data-k': 'assets', title: 'Real item, mob and font rendering needs the Minecraft files', onclick: ev => assetsPop(ev.currentTarget) }, icon('download', 14), 'Download Minecraft assets');
+  if (a.state === 'error') return mk('err', 'Assets error', a.message || 'The download failed');
+  return mk('', 'Assets off', 'Minecraft assets are turned off on the server (editor.assets)');
+}
+function assetsPop(btn) {
+  const a = S.assets;
+  const note = h('div', { class: 'hint', style: 'margin:.25rem 0 .5rem' }, 'The files come from Mojang (the official Minecraft client) and are cached on your server. They are used only to draw the preview and are never stored in the plugin or sent anywhere else.');
+  let body;
+  if (a.state === 'missing' || a.state === 'error') {
+    body = [h('h4', null, a.state === 'error' ? 'Download failed' : 'Minecraft assets'), a.message ? h('div', { class: 'ferr', style: 'margin-bottom:.5rem' }, a.message) : null, note,
+      h('button', { class: 'btn primary', type: 'button', onclick: () => { MCA.prepare(); closePop(); } }, icon('download', 14), a.state === 'error' ? 'Try again' : 'Download Minecraft assets')];
+  } else if (a.state === 'downloading') {
+    body = [h('h4', null, 'Downloading'), h('div', { class: 'meter', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round((a.progress || 0) * 100) }, h('i', { style: 'width:' + Math.round((a.progress || 0) * 100) + '%' })), note];
+  } else if (a.state === 'ready') body = [h('h4', null, 'Minecraft assets'), h('div', null, 'Ready' + (a.version ? ' for Minecraft ' + a.version : '') + '.'), note];
+  else body = [h('h4', null, 'Minecraft assets'), h('div', null, 'Turned off. Set editor.assets to true in the plugin config to draw real items, mobs and text.'), note];
+  popover(btn, h('div', { style: 'width:19rem' }, body));
+}
+
+/* ---- picker with real icons (items, mobs) ---- */
+function iconPicker(anchor, kind, current, onPick) {
+  const cell = (name, thumb) => h('button', { class: 'pk-cell', type: 'button', title: name, 'aria-label': name, onclick: () => { onPick(name); closePop(); } }, thumb, h('span', null, name.toLowerCase().replace(/_/g, ' ')));
+  const grid = h('div', { class: 'pk-grid', role: 'list' });
+  const search = h('input', { class: 'inp', type: 'search', placeholder: kind === 'entity' ? 'Search mobs' : 'Search items and blocks', 'aria-label': 'Search', spellcheck: 'false', autocomplete: 'off' });
+  const count = h('div', { class: 'hint pk-n' });
+  let all = [], shown = 0, query = '';
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); e.target.fill && e.target.fill(); } }), { root: grid, rootMargin: '120px' }) : null;
+  const mk = name => {
+    const holder = h('span', { class: 'pk-th' });
+    const b = cell(name, holder);
+    b.fill = () => {
+      const th = kind === 'entity' ? M3.thumb('entity', { id: name.toLowerCase() }, 44) : M3.thumb('item', { id: name.toLowerCase(), context: 'gui' }, 44);
+      holder.appendChild(th);
+      th.mcDone.then(ok => { if (!ok && th.parentNode === holder) { th.mcView.dispose(); holder.replaceChild(h('span', { class: 'pk-ph', 'aria-hidden': 'true' }, name.charAt(0)), th); } });
+    };
+    return b;
+  };
+  const draw = more => {
+    if (!more) { clear(grid); shown = 0; }
+    const list = all.filter(n => !query || n.toLowerCase().includes(query));
+    count.textContent = list.length + (list.length === 1 ? ' match' : ' matches');
+    for (const n of list.slice(shown, shown + 120)) { const b = mk(n); grid.appendChild(b); if (io) io.observe(b); else b.fill(); }
+    shown += 120;
+  };
+  search.addEventListener('input', () => { query = search.value.trim().toLowerCase().replace(/ /g, '_'); draw(false); grid.scrollTop = 0; });
+  grid.addEventListener('scroll', () => { if (grid.scrollTop + grid.clientHeight > grid.scrollHeight - 200) draw(true); });
+  const body = h('div', { class: 'pk' }, h('h4', null, kind === 'entity' ? 'Choose a mob' : 'Choose an item or block'), search, grid, count);
+  popover(anchor, body, 'picker');
+  if (kind === 'entity') {
+    all = (S.st.catalog.entityTypes || []).slice(); draw(false);
+  } else {
+    MCA.names('items/').then(n => { all = n.filter(x => x !== 'air').map(x => x.toUpperCase()).sort(); draw(false); });
+  }
+  void current;
+}
+
 /* ===================== live preview ===================== */
 function ctxFor(tick) {
   const hg = S.sel && workH(S.sel);
@@ -2012,13 +2181,13 @@ function renderPreview(tickOnly) {
   page.lines.forEach((l, li) => {
     const t = lineType(l.content); const bh = Math.max(l.height * SC, 12);
     let inner;
-    if (t === 'text') { if (hasMotion(l.content)) needTick = true; inner = h('div', { class: 'mcbg' }, renderMc(l.content, ctx)); }
-    else if (t === 'entity') { const nm = lineBody(l.content).toUpperCase(); inner = h('div', { class: 'ph-item' }, itemSvg('entity', nm), h('span', { class: 'ph-lab' }, nm)); }
-    else { const it = parseItem(lineBody(l.content)); const kindLab = t === 'icon' ? 'icon' : t; inner = h('div', { class: 'ph-item' }, itemSvg(t, it.material), h('span', { class: 'ph-lab' }, it.material + (it.head ? ' (' + (S.raw ? it.head : it.head.replace(/\{player\}/g, 'Steve')).slice(0, 14) + ')' : '') + (it.enchanted ? ' *' : ''), kindLab === 'icon' ? '' : '')); }
+    if (t === 'text') { if (hasMotion(l.content)) needTick = true; inner = fontReady() && !S.raw ? mcTextLine(li, l.content, ctx) : h('div', { class: 'mcbg' }, renderMc(l.content, ctx)); }
+    else inner = mc3dLine(li, t, l.content);
     const off = ((l.offsetX || 0) * SC);
-    const row = h('div', { class: 'pline' + (S.hlLine === li ? ' hl' : ''), 'data-li': li, style: { height: bh + 'px', paddingLeft: off > 0 ? off * 2 + 'px' : '0', paddingRight: off < 0 ? -off * 2 + 'px' : '0' }, title: 'Line ' + (li + 1) + (l.permission ? ' - permission ' + l.permission : '') + (l.flags.length ? ' - ' + l.flags.join(', ') : ''), onclick: () => { S.hlLine = li; const r = $('.line[data-li="' + li + '"]'); if (r) { r.scrollIntoView({ block: 'center', behavior: smoothB() }); $$('.line.hl').forEach(x => x.classList.remove('hl')); r.classList.add('hl'); const f = $('.inp', r); if (f) f.focus({ preventScroll: true }); } renderPreview(true); } }, inner);
+    const row = h('div', { class: 'pline' + (S.hlLine === li ? ' hl' : ''), 'data-li': li, style: { [t === 'text' ? 'height' : 'minHeight']: bh + 'px', paddingLeft: off > 0 ? off * 2 + 'px' : '0', paddingRight: off < 0 ? -off * 2 + 'px' : '0' }, title: 'Line ' + (li + 1) + (l.permission ? ' - permission ' + l.permission : '') + (l.flags.length ? ' - ' + l.flags.join(', ') : ''), onclick: ev => { if (t !== 'text' && mcReady()) openInspector(l, t, ev.currentTarget); S.hlLine = li; const r = $('.line[data-li="' + li + '"]'); if (r) { r.scrollIntoView({ block: 'center', behavior: smoothB() }); $$('.line.hl').forEach(x => x.classList.remove('hl')); r.classList.add('hl'); const f = $('.inp', r); if (f) f.focus({ preventScroll: true }); } renderPreview(true); } }, inner);
     stage.appendChild(row); void maxW;
   });
+  pvSweep();
   S.needTick = needTick;
   if (!page.lines.length) stage.appendChild(h('div', { class: 'ph-lab', style: 'padding:30px' }, 'Empty page. Players do not see it.'));
   const orig = h('div', { class: 'origin ' + (hg.downOrigin ? 'bot' : 'top') }, h('span', null, 'origin ' + fmtNum(hg.location.x) + ' ' + fmtNum(hg.location.y) + ' ' + fmtNum(hg.location.z)));

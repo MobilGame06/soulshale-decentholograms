@@ -5,7 +5,8 @@
 ### Added
 
 - Web editor: `/dh editor` (node `dh.command.editor`, default op, player and console) prints a link to a browser editor for holograms, like the LuckPerms editor. The plugin starts a small HTTP server with the first session and stops it with the last one; the link holds a random 256 bit token. Changes are sent as a batch, checked by the same rules as the commands (names, limits, per node permissions of the sender) and applied on the server thread, so viewers see them at once. Other changes (commands, reload, other editors) show up in the open editor by long polling. `/dh editor close` ends your sessions. Configure it in the new `editor:` section of `config.yml` (`enabled`, `bind`, `port`, `public-url`, `session-minutes`, `max-sessions`, `allow-delete`). The HTTP contract is `docs/EDITOR-API.md`.
-- New dependencies: `serde_json` and `getrandom`.
+- Web editor assets: for the preview of items, blocks, heads, mobs and the game font the plugin downloads the Minecraft client jar of the server's version from Mojang (system `curl`, https only, hosts checked, SHA-1 verified, cached, retried after 10 minutes at the earliest) and serves the allowed texture, model and font files to the editor under `assets/`. Nothing is distributed with the plugin; the assets are subject to the Minecraft EULA. Player skins are fetched only from `textures.minecraft.net`, rate limited and cached for 24 hours. New `editor:` keys `assets`, `client-jar` and `assets-cache`; `api/state` reports `assets`; the asset routes have their own limit of 600 requests per minute. See `docs/EDITOR-API.md`.
+- New dependencies: `serde_json`, `getrandom`, `sha1`, `zip` (deflate only) and `base64`.
 
 ## [1.0.1] - 2026-12-24
 

@@ -58,6 +58,9 @@ editor:                   # the web editor, see docs/CONFIG.md
   session-minutes: 30     # idle time until a session ends, 1..1440
   max-sessions: 8         # 1..64
   allow-delete: true      # the editor may delete holograms
+  assets: true            # download the Minecraft client assets from Mojang for the preview
+  client-jar: ''          # path of a client jar you placed by hand (used instead of downloading)
+  assets-cache: 'cache'   # folder for the downloaded jar and skins (relative: inside the plugin folder)
 custom-replacements:
   '[x]': '\u{2588}'
   '[X]': '\u{2588}'
@@ -150,6 +153,12 @@ pub struct EditorConfig {
     pub max_sessions: u32,
     /// Whether the editor may delete holograms.
     pub allow_delete: bool,
+    /// Whether the editor downloads and serves the Minecraft client assets for its preview.
+    pub assets: bool,
+    /// Path of a client jar placed by hand (empty: download it).
+    pub client_jar: String,
+    /// Cache folder of the downloaded jar and skins (relative: inside the plugin folder).
+    pub assets_cache: String,
 }
 
 impl Default for EditorConfig {
@@ -162,6 +171,9 @@ impl Default for EditorConfig {
             session_minutes: 30,
             max_sessions: 8,
             allow_delete: true,
+            assets: true,
+            client_jar: String::new(),
+            assets_cache: "cache".to_owned(),
         }
     }
 }
@@ -374,6 +386,24 @@ impl Reader<'_> {
             );
             public_url.clear();
         }
+        let client_jar = self
+            .string(&p("client-jar"), &d.client_jar)
+            .trim()
+            .to_owned();
+        let mut assets_cache = self
+            .string(&p("assets-cache"), &d.assets_cache)
+            .trim()
+            .to_owned();
+        if assets_cache.is_empty()
+            || assets_cache.contains('\0')
+            || assets_cache.split(['/', '\\']).any(|part| part == "..")
+        {
+            self.warnings.push(
+                "editor.assets-cache: must be a folder name without `..`, using the default"
+                    .to_owned(),
+            );
+            assets_cache.clone_from(&d.assets_cache);
+        }
         EditorConfig {
             enabled: self.boolean(&p("enabled"), d.enabled),
             bind,
@@ -383,6 +413,9 @@ impl Reader<'_> {
             session_minutes: self.uint(&p("session-minutes"), 1, 1440, d.session_minutes),
             max_sessions: self.uint(&p("max-sessions"), 1, 64, d.max_sessions),
             allow_delete: self.boolean(&p("allow-delete"), d.allow_delete),
+            assets: self.boolean(&p("assets"), d.assets),
+            client_jar,
+            assets_cache,
         }
     }
 
@@ -603,6 +636,24 @@ mod tests {
         assert_eq!(c.editor.public_url, "https://h.example.org");
         assert_eq!((c.editor.session_minutes, c.editor.max_sessions), (1, 64));
         assert_eq!(w.len(), 3, "{w:?}");
+    }
+
+    #[test]
+    fn editor_assets_keys_are_read_and_validated() {
+        let (c, w) = Config::from_yaml(
+            "editor:\n  assets: false\n  client-jar: ' mc/client.jar '\n  assets-cache: 'dh/cache'\n",
+        );
+        assert!(!c.editor.assets);
+        assert_eq!(c.editor.client_jar, "mc/client.jar");
+        assert_eq!(c.editor.assets_cache, "dh/cache");
+        assert!(w.is_empty(), "{w:?}");
+        let (c, w) = Config::from_yaml("editor:\n  assets-cache: '../x'\n");
+        assert_eq!(c.editor.assets_cache, "cache");
+        assert_eq!(w.len(), 1, "{w:?}");
+        let (c, _) = Config::from_yaml("editor:\n  assets-cache: ''\n");
+        assert_eq!(c.editor.assets_cache, "cache");
+        let (c, _) = Config::from_yaml("");
+        assert!(c.editor.assets && c.editor.client_jar.is_empty());
     }
 
     #[test]

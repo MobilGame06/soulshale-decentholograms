@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use super::assets::{AssetConfig, AssetService};
 use super::revisions::Revisions;
 use super::server::{self, ServerHandle, StartError};
 use super::session::{CreateError, OsTokens, Owner, SessionStore, TokenSource};
@@ -49,6 +50,8 @@ pub struct Shared {
     pub sessions: Mutex<SessionStore>,
     /// The revisions.
     pub revisions: Revisions,
+    /// The Minecraft assets of the preview.
+    pub assets: Arc<AssetService>,
     /// Timings.
     pub tuning: Tuning,
     /// Set to end the listener and every connection now.
@@ -77,6 +80,7 @@ pub struct EditorService {
     backend: Arc<dyn Backend>,
     tokens: Arc<dyn TokenSource>,
     tuning: Tuning,
+    assets: Arc<AssetService>,
     state: Mutex<State>,
     /// The warning for a failed start is logged once per cause, not on every try.
     last_warning: Mutex<Option<String>>,
@@ -96,10 +100,24 @@ impl EditorService {
         tokens: Arc<dyn TokenSource>,
         tuning: Tuning,
     ) -> EditorService {
+        let b = Arc::clone(&backend);
+        let assets = Arc::new(AssetService::real(Box::new(move |m| b.warn(m))));
+        EditorService::with_assets(backend, tokens, tuning, assets)
+    }
+
+    /// A service with its own asset service (tests: a fake fetcher).
+    #[must_use]
+    pub fn with_assets(
+        backend: Arc<dyn Backend>,
+        tokens: Arc<dyn TokenSource>,
+        tuning: Tuning,
+        assets: Arc<AssetService>,
+    ) -> EditorService {
         EditorService {
             backend,
             tokens,
             tuning,
+            assets,
             state: Mutex::new(State::default()),
             last_warning: Mutex::new(None),
         }
@@ -180,6 +198,11 @@ impl EditorControl for EditorService {
         }
         let idle = Duration::from_secs(u64::from(cfg.session_minutes) * 60);
         let max = cfg.max_sessions as usize;
+        self.assets.configure(AssetConfig::from_editor(
+            cfg,
+            self.backend.data_dir().as_deref(),
+            self.backend.minecraft_version(),
+        ));
         let mut st = self.state();
         for _ in 0..4 {
             if st
@@ -194,6 +217,7 @@ impl EditorControl for EditorService {
                     backend: Arc::clone(&self.backend),
                     sessions: Mutex::new(SessionStore::new(max, idle)),
                     revisions: Revisions::default(),
+                    assets: Arc::clone(&self.assets),
                     tuning: self.tuning,
                     shutdown: AtomicBool::new(false),
                     stopped: AtomicBool::new(false),
@@ -273,6 +297,7 @@ impl EditorControl for EditorService {
     }
 
     fn shutdown(&self) {
+        self.assets.shutdown();
         let mut st = self.state();
         Self::stop_locked(&mut st);
     }

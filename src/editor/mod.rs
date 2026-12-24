@@ -9,6 +9,7 @@
 //! * [`revisions`]: global and per hologram revisions (also for changes made by commands).
 //! * [`json`]: the hologram JSON and its validation.
 //! * [`apply`]: one change of a batch, on the server thread, with the commands' rules.
+//! * [`assets`]: the Minecraft client assets for the preview (download, cache, serving).
 //! * [`api`]: routing and the endpoints.
 //! * [`server`]: the listener and the connection threads.
 //! * [`service`]: the lifecycle (lazy start, stop with the last session) behind [`EditorControl`].
@@ -21,6 +22,7 @@ use crate::plugin::Core;
 
 pub mod api;
 pub mod apply;
+pub mod assets;
 pub mod http;
 pub mod json;
 pub mod revisions;
@@ -79,6 +81,10 @@ pub trait Backend: Send + Sync {
     fn teleport(&self, player: &str, to: &Location) -> Result<(), TeleportFailure>;
     /// The Minecraft version.
     fn minecraft_version(&self) -> String;
+    /// The plugin's data folder (relative cache paths are inside it), when known.
+    fn data_dir(&self) -> Option<std::path::PathBuf> {
+        None
+    }
     /// The server name shown in the editor.
     fn server_name(&self) -> String;
     /// Logs a warning.
@@ -126,12 +132,20 @@ impl EditorControl for NoEditor {
     fn shutdown(&self) {}
 }
 
-/// The editor page and its two files, embedded in the plugin.
-pub mod assets {
+/// The editor page and its files, embedded in the plugin.
+pub mod pages {
     /// `editor/index.html`.
     pub const INDEX_HTML: &str = include_str!("../../editor/index.html");
     /// `editor/app.css`.
     pub const APP_CSS: &str = include_str!("../../editor/app.css");
     /// `editor/app.js`.
     pub const APP_JS: &str = include_str!("../../editor/app.js");
+    /// `editor/mc-assets.js`.
+    pub const MC_ASSETS_JS: &str = include_str!("../../editor/mc-assets.js");
+    /// `editor/mc3d.js`.
+    pub const MC3D_JS: &str = include_str!("../../editor/mc3d.js");
+    /// `editor/mobs.js`.
+    pub const MOBS_JS: &str = include_str!("../../editor/mobs.js");
+    /// `editor/mcfont.js`.
+    pub const MCFONT_JS: &str = include_str!("../../editor/mcfont.js");
 }

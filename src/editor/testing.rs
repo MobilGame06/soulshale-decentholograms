@@ -30,6 +30,8 @@ pub struct FakeBackend {
     pub warnings: Mutex<Vec<String>>,
     /// When set, queued jobs are dropped (a hung server thread).
     pub hang: AtomicBool,
+    /// The plugin folder (assets cache).
+    pub data_dir: Mutex<Option<std::path::PathBuf>>,
 }
 
 impl FakeBackend {
@@ -56,6 +58,7 @@ impl FakeBackend {
             teleports: Mutex::new(Vec::new()),
             warnings: Mutex::new(Vec::new()),
             hang: AtomicBool::new(false),
+            data_dir: Mutex::new(None),
         })
     }
 
@@ -121,6 +124,9 @@ impl Backend for FakeBackend {
     fn minecraft_version(&self) -> String {
         "26.4.1".to_owned()
     }
+    fn data_dir(&self) -> Option<std::path::PathBuf> {
+        self.data_dir.lock().unwrap().clone()
+    }
     fn server_name(&self) -> String {
         "Testserver".to_owned()
     }
@@ -158,6 +164,10 @@ impl Rig {
             Arc::new(Counting::default()),
             fast(),
         ));
+        Rig::open(be, owner, svc)
+    }
+
+    fn open(be: Arc<FakeBackend>, owner: Owner, svc: Arc<EditorService>) -> Rig {
         let OpenOutcome::Link(link) = svc.open(&owner) else {
             panic!("no link");
         };
@@ -311,7 +321,7 @@ fn the_page_and_its_files_are_served_with_the_security_headers() {
             assert!(r.head.contains(h), "{rest} {h}");
         }
     }
-    assert_eq!(rig.get("").body, super::assets::INDEX_HTML.as_bytes());
+    assert_eq!(rig.get("").body, super::pages::INDEX_HTML.as_bytes());
     // A different token never gets the page.
     let r = raw(
         rig.addr,
@@ -863,4 +873,251 @@ fn real_random_tokens_are_used_by_default() {
     assert_eq!(tok(&a).len(), 64);
     assert_ne!(tok(&a), tok(&b));
     svc.shutdown();
+}
+
+mod assets_integration {
+    use super::*;
+    use crate::editor::assets::testkit::{FakeClock, FakeFetcher, make_jar, temp_dir, tiny_png};
+    use crate::editor::assets::{AssetService, hosts::MANIFEST_URL};
+    use sha1::{Digest, Sha1};
+
+    const META: &str = "https://piston-meta.mojang.com/v1/packages/b/26.4.1.json";
+    const JAR_URL: &str = "https://piston-data.mojang.com/v1/objects/c/client.jar";
+
+    struct Assets {
+        rig: Rig,
+        fetcher: Arc<FakeFetcher>,
+        dir: std::path::PathBuf,
+    }
+
+    impl Drop for Assets {
+        fn drop(&mut self) {
+            self.rig.svc.shutdown();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn setup(tag: &str) -> Assets {
+        let be = FakeBackend::new();
+        let dir = temp_dir(tag);
+        *be.data_dir.lock().unwrap() = Some(dir.clone());
+        let fetcher = Arc::new(FakeFetcher::default());
+        let jar = make_jar(&[
+            (
+                "assets/minecraft/textures/item/stick.png",
+                &tiny_png(16, 16),
+            ),
+            ("assets/minecraft/models/item/stick.json", b"{}"),
+            ("net/minecraft/Main.class", b"x"),
+        ]);
+        let sha = crate::editor::session::hex(Sha1::digest(&jar).as_slice());
+        fetcher.on(
+            MANIFEST_URL,
+            Ok(json!({"latest": {"release": "26.4.1"}, "versions": [{"id": "26.4.1", "url": META}]})
+                .to_string()
+                .into_bytes()),
+        );
+        fetcher.on(
+            META,
+            Ok(
+                json!({"downloads": {"client": {"url": JAR_URL, "sha1": sha, "size": jar.len()}}})
+                    .to_string()
+                    .into_bytes(),
+            ),
+        );
+        fetcher.on(JAR_URL, Ok(jar));
+        let b = be.clone();
+        let assets = Arc::new(AssetService::new(
+            fetcher.clone(),
+            Arc::new(FakeClock::default()),
+            Box::new(move |m| b.warnings.lock().unwrap().push(m.to_owned())),
+        ));
+        let svc = Arc::new(EditorService::with_assets(
+            be.clone(),
+            Arc::new(Counting::default()),
+            fast(),
+            assets,
+        ));
+        let rig = Rig::open(be, Owner::Player("Steve".into()), svc);
+        Assets { rig, fetcher, dir }
+    }
+
+    fn wait_ready(a: &Assets) {
+        let t = Instant::now();
+        loop {
+            if a.rig.get("assets/status").json()["state"] == json!("ready") {
+                return;
+            }
+            assert!(t.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn state_status_prepare_and_files_over_http() {
+        let a = setup("flow");
+        let st = a.rig.get("api/state").json();
+        assert_eq!(
+            st["assets"],
+            json!({"state": "missing", "version": "26.4.1"})
+        );
+        let r = a.rig.get("assets/status");
+        assert_eq!(r.status, 200);
+        assert_eq!(r.json()["state"], json!("missing"));
+        assert_eq!(a.rig.get("assets/f/textures/item/stick.png").status, 503);
+        let r = a.rig.post("assets/prepare", &json!({}));
+        assert_eq!(r.status, 200);
+        wait_ready(&a);
+        assert_eq!(
+            a.rig.get("api/state").json()["assets"]["state"],
+            json!("ready")
+        );
+
+        let r = a.rig.get("assets/f/textures/item/stick.png");
+        assert_eq!(r.status, 200);
+        assert_eq!(r.body, tiny_png(16, 16));
+        assert!(r.head.contains("Content-Type: image/png"), "{}", r.head);
+        assert!(
+            r.head.contains("Cache-Control: private, max-age=3600"),
+            "{}",
+            r.head
+        );
+        assert!(r.head.contains("img-src 'self' data: blob:"), "{}", r.head);
+        assert!(r.head.contains("X-Content-Type-Options: nosniff"));
+
+        // Other answers keep no-store.
+        let r = a.rig.get("api/state");
+        assert!(r.head.contains("Cache-Control: no-store"), "{}", r.head);
+        let r = a.rig.get("assets/status");
+        assert!(r.head.contains("Cache-Control: no-store"), "{}", r.head);
+        let r = a.rig.get("assets/f/textures/item/none.png");
+        assert_eq!(r.status, 404);
+        assert!(r.body.is_empty());
+        assert!(r.head.contains("Cache-Control: no-store"));
+
+        let r = a.rig.get("assets/index?prefix=models/");
+        assert_eq!(r.json(), json!(["models/item/stick.json"]));
+        assert_eq!(a.rig.get("assets/index?prefix=..").status, 400);
+        assert_eq!(a.rig.get("assets/f/textures/%2e%2e%2fx").status, 404);
+        // The HTTP reader already refuses `..` in a path.
+        assert_eq!(a.rig.get("assets/f/textures/../x").status, 400);
+        assert_eq!(a.fetcher.downloads(), 1);
+    }
+
+    #[test]
+    fn asset_routes_need_the_token() {
+        let a = setup("token");
+        let bad = format!("/e/{}/assets/status", "f".repeat(64));
+        let r = raw(
+            a.rig.addr,
+            format!("GET {bad} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes(),
+        );
+        assert_eq!(r.status, 404);
+        assert!(r.body.is_empty());
+    }
+
+    #[test]
+    fn asset_requests_have_their_own_much_higher_limit() {
+        let a = setup("limit");
+        // More than the 60 of the API, all fine.
+        for i in 0..100 {
+            assert_eq!(a.rig.get("assets/status").status, 200, "request {i}");
+        }
+        // The API budget was not used up by them.
+        assert_eq!(a.rig.get("api/state").status, 200);
+        // And the API limit still holds.
+        let mut limited = false;
+        for _ in 0..70 {
+            if a.rig.get("api/state").status == 429 {
+                limited = true;
+                break;
+            }
+        }
+        assert!(limited);
+        // Asset requests still pass while the API is limited.
+        assert_eq!(a.rig.get("assets/status").status, 200);
+    }
+
+    #[test]
+    fn the_asset_limit_is_600_per_minute() {
+        let a = setup("limit600");
+        let mut ok = 0;
+        let mut limited = None;
+        for _ in 0..620 {
+            let r = a.rig.get("assets/status");
+            match r.status {
+                200 => ok += 1,
+                429 => {
+                    limited = Some(r);
+                    break;
+                }
+                s => panic!("{s}"),
+            }
+        }
+        assert_eq!(ok, 600);
+        assert!(limited.unwrap().head.contains("Retry-After:"));
+    }
+
+    #[test]
+    fn a_running_download_does_not_block_other_requests() {
+        let a = setup("noblock");
+        a.fetcher.set_delay(Duration::from_millis(1200));
+        let r = a.rig.post("assets/prepare", &json!({}));
+        assert_eq!(r.json()["state"], json!("downloading"));
+        let t = Instant::now();
+        assert_eq!(a.rig.get("api/state").status, 200);
+        let st = a.rig.get("assets/status");
+        assert_eq!(st.json()["state"], json!("downloading"));
+        assert!(
+            t.elapsed() < Duration::from_millis(500),
+            "{:?}",
+            t.elapsed()
+        );
+        wait_ready(&a);
+    }
+
+    #[test]
+    fn the_preview_scripts_are_served_behind_the_token() {
+        let a = setup("js");
+        for f in ["mc-assets.js", "mc3d.js", "mobs.js", "mcfont.js"] {
+            let r = a.rig.get(f);
+            assert_eq!(r.status, 200, "{f}");
+            assert!(r.head.contains("Content-Type: text/javascript"), "{f}");
+            assert!(r.head.contains("Content-Security-Policy"), "{f}");
+            assert!(r.head.contains("Cache-Control: no-store"), "{f}");
+            let bad = format!("/e/{}/{f}", "0".repeat(64));
+            let r = raw(
+                a.rig.addr,
+                format!("GET {bad} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes(),
+            );
+            assert_eq!(r.status, 404, "{f}");
+        }
+    }
+
+    #[test]
+    fn skins_over_http_use_only_allowed_urls() {
+        let a = setup("skin");
+        let hash = "ab".repeat(32);
+        a.fetcher.on(
+            &format!("https://textures.minecraft.net/texture/{hash}"),
+            Ok(tiny_png(64, 64)),
+        );
+        let r = a.rig.get(&format!("assets/skin/{hash}"));
+        assert_eq!(r.status, 200);
+        assert!(r.head.contains("Content-Type: image/png"));
+        assert!(r.head.contains("Cache-Control: private, max-age=3600"));
+        let evil = base64_url(r#"{"textures":{"SKIN":{"url":"https://evil.example/x"}}}"#);
+        assert_eq!(a.rig.get(&format!("assets/skin/{evil}")).status, 400);
+        assert!(
+            a.fetcher
+                .calls()
+                .iter()
+                .all(|u| u.contains("textures.minecraft.net"))
+        );
+    }
+
+    fn base64_url(s: &str) -> String {
+        use base64::Engine as _;
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s)
+    }
 }

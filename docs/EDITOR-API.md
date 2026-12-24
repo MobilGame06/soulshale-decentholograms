@@ -18,12 +18,14 @@ JSON to the plugin. Changes are applied in one batch, checked by the same code a
   expired token: `404` with an empty body (do not reveal whether a token ever existed). Compare tokens
   in constant time. Check `Host` header is present; no CORS headers (same origin only).
 * Limits: request line and headers 16 KiB, body 2 MiB, 16 connections at once, 10 s read timeout,
-  60 API requests per minute per session, apply batch at most 500 changes.
+  60 API requests per minute per session (asset routes: a separate limit of 600 per minute),
+  apply batch at most 500 changes.
 * Config (`config.yml`, `editor:` section): `enabled: true`, `bind: "0.0.0.0"`, `port: 8765`,
   `public-url: ""` (e.g. `https://holo.example.org`; empty = `http://<bind address, or localhost for 0.0.0.0>:<port>`),
-  `session-minutes: 30`, `max-sessions: 8`, `allow-delete: true`.
+  `session-minutes: 30`, `max-sessions: 8`, `allow-delete: true`, and for the preview assets
+  `assets: true`, `client-jar: ""`, `assets-cache: "cache"` (see "Asset endpoints").
 * HTTP/1.1 only, `Connection: close`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
-  `Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:`,
+  `Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:`,
   `Referrer-Policy: no-referrer`.
 
 ## Endpoints (all JSON, UTF-8)
@@ -166,9 +168,44 @@ when 16 connections are open, `505` for other HTTP versions, `500 {"error":"inte
 details; also when the server thread does not answer within 10 s). `teleport` answers `200` with
 `{"ok":false,"error":"forbidden|missing|invalid","message":...}` for its own failures.
 
+## Asset endpoints (Minecraft client assets for the preview)
+
+The assets come from the Minecraft client jar, which the plugin downloads from Mojang (not
+distributed with the plugin, subject to the Minecraft EULA) or takes from `editor.client-jar`. All
+routes are behind the token, count against a separate limit of 600 requests per minute and session
+(not the 60 of the API), and never block other connections. Only `GET` (and `POST` for `prepare`).
+
+* `GET assets/status` -> `{"state":"off|missing|downloading|ready|error","version":"1.21.4","message":"","progress":0.0}`.
+  `off`: `editor.assets` is false. `missing`: nothing downloaded yet. `error`: the last download
+  failed (`message`); the next attempt is possible 10 minutes later (the state shows `missing` again then).
+* `POST assets/prepare` (body `{}`) starts the download on a background thread when the state is
+  `missing`; always answers like `assets/status`. Concurrent calls start one download.
+* `GET assets/f/<path>` -> a file of the jar below `assets/minecraft/`, e.g.
+  `assets/f/textures/item/diamond_sword.png`. Allowed prefixes: `textures/`, `models/`, `items/`,
+  `blockstates/`, `font/`, `atlases/`, `texts/` and `lang/en_us.json`. Content types: `image/png`,
+  `application/json` (also `.mcmeta`), `text/plain; charset=utf-8`, `font/ttf`, `font/otf`, else
+  `application/octet-stream`. `Cache-Control: private, max-age=3600`. `404` with an empty body for
+  everything else (also `..`, `%`, backslashes, absolute paths, entries over 8 MiB). `503
+  {"error":"not_ready"}` while the state is not `ready`.
+* `GET assets/index?prefix=textures/item/` -> JSON array of the full relative names (below
+  `assets/minecraft/`, sorted, at most 20000) that start with the prefix. The prefix must start with
+  an allowed prefix; otherwise `400`.
+* `GET assets/skin/<name-or-value>` -> `image/png` skin (64x64 or 64x32). `<name-or-value>` is a
+  player name (`[A-Za-z0-9_]{1,16}`), a UUID (32 hex digits, or dashed), a 64 hex digit texture
+  hash, or a Base64 texture value of a profile (URL-safe alphabet, with or without `=`).
+  Names and UUIDs are resolved through `api.mojang.com` and `sessionserver.mojang.com`; the texture
+  is fetched only from `https://textures.minecraft.net/` (size cap 64 KiB, PNG signature checked,
+  dimensions checked, no redirects). A Base64 value is decoded, its `textures.SKIN.url` must
+  point at that host or it is refused (`400`). Skins are cached on disk by texture hash for 24 hours;
+  at most 10 network lookups per minute (`429` with `Retry-After`), `404` for an unknown player,
+  `502 {"error":"upstream"}` when Mojang does not answer, `503` when assets are off.
+  The same `Cache-Control` as files.
+* `GET api/state` has `"assets": {"state": "...", "version": "..."}` (same values as `assets/status`).
+
 ## Editor page
 
-Three static files in `editor/`: `index.html`, `app.css` and `app.js` (no inline script, which the
+Static files in `editor/`: `index.html`, `app.css`, `app.js` and the preview modules `mc-assets.js`,
+`mc3d.js`, `mobs.js` and `mcfont.js` (all `text/javascript` next to `app.js`) (no inline script, which the
 CSP would block; no CDN, no fonts or images from outside, no external requests at all). They are
 embedded in the plugin with `include_str!` and served as they are at
 `GET /e/<token>/` (`index.html`), `GET /e/<token>/app.css` (`text/css`) and
