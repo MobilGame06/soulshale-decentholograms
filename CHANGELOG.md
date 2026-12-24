@@ -1,0 +1,52 @@
+# Changelog
+
+## [1.0.1] - 2026-12-24
+
+### Changed
+
+- License: the plugin is now GPL-3.0-only instead of Apache-2.0, with a `NOTICE` that names the original. It was written from the public documentation and from reading the original's source, and it follows the original closely in message and command texts, animation arithmetic and file formats, so it is a derivative work of the GPL-3.0 original. The README no longer says that no code of the original was used. The plugin list description says that it is an unofficial port.
+
+## [1.0.0] - 2026-12-24
+
+First release. Built against Soulshale 0.1.0-beta.38. Tested with headless clients on live
+servers; the visual calibration is described in the README.
+
+### Changed
+
+- `holograms-eye-level-positioning` is on by default: `/dh create` and `/dh movehere` place a hologram at eye height instead of at the feet. Set it to `false` for the original behaviour.
+
+### Hardening
+
+- Files: a save never overwrites a non-UTF-8 or oversized file without a `.bak`, Windows device names and case-only name clashes are refused, display files in sub-folders keep their path, every loader strips a BOM and caps files at 4 MiB.
+- Engine: failed spawns back off exponentially (40 ticks up to 5 minutes), viewers are only dropped after missing from two passes, joins wait for the client, the entity kind table is released with its viewers, per-pass cost dropped by half with 500 viewers and 2000 holograms.
+- Text: SNBT lists that never advanced, quadratic rainbow, animation and item scans and arithmetic overflows in animation timing are fixed.
+- Commands: coordinates are limited to 30,000,000, edits are serialised, bad `clone -l:` shows usage, tab completion no longer offers player names to non-admins.
+- Clicks and features: sound volume and teleport targets are limited, temp holograms are capped at 256, update tags are validated, curl output is capped, converters and display attributes reject non-finite values.
+
+### Added
+
+- Classic holograms: DecentHolograms-compatible files (read, write, legacy `lines:` migration,
+  unknown keys kept, atomic coalesced saves, deferred loading by world, world UUIDs), rendered as
+  packet-spawned display entities per viewer: text lines, `#ICON`, `#HEAD`, `#SMALLHEAD`, `#ENTITY`
+  with item and NBT translation and head textures, down origin, facing, offsets, one interaction
+  hitbox per page with actions.
+- Text pipeline: custom replacements, `{player}`, `{page}`, `{pages}`, host placeholders per
+  viewer, legacy and hex colours, gradients, `<RAINBOW>`, `&u`, colour LRU cache.
+- Animations: `colors`, `wave`, `burn`, `typewriter`, `scroll`, nesting, custom `animations/*.yml`,
+  frame sharing, ticks skipped for lines that cannot change.
+- Visibility and pages: per-player pages, display and update range, hide/show lists, permissions,
+  resync after join, respawn, world change and teleport, periodic reconcile.
+- Clicks: packet listeners, cooldown, range and page checks, all click types, the eleven action
+  types (`SOUND:name[:volume[:pitch]]` included), BungeeCord `CONNECT`, API events
+  `decentholograms:click|reload|enable|disable|register|unregister`.
+- Commands: `/dh` general, hologram, lines and pages groups, tab completion, pagination, clickable
+  help, permissions with admin and group expansion, `lang.yml` messages, `<HAND>` content.
+- Display holograms: `/dh displays`, 19 attributes with value parsers, `attribute-defaults.yml`.
+- `/dh features` (damage and healing display), `/dh convert` (CMI, FutureHolograms, GHolo, Holograms,
+  HolographicDisplays), `/dh profiler`, `%dh_*%` placeholders, opt-in update checker.
+- `/dh reload` re-reads `config.yml`, `lang.yml`, holograms, displays, animations, `heads.yml` and
+  the features without restarting; the plugin removes all entities when it is disabled.
+- `config.yml` keys of this plugin: `layout.text-line-height-factor`, `layout.text-y-offset`,
+  `layout.teleport-duration`, `click.hitbox-width`, `click.hitbox-min-height`.
+- Documentation: commands, config, files, permissions, placeholders, FAQ, architecture, feature plan,
+  live test checklist.

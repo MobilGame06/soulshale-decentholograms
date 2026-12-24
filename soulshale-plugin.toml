@@ -1,0 +1,8 @@
+#:schema https://soulshale.org/schemas/soulshale-plugin-1.json
+format = 1
+name = "DecentHolograms"
+description = "Unofficial Soulshale port of DecentHolograms (GPL-3.0): pages, clicks, animations and placeholders. Not by the DecentHolograms team."
+authors = ["MobilGame06"]
+image = "assets/icon.png"
+category = "utilities"
+website = "https://github.com/MobilGame06/soulshale-decentholograms"

@@ -1,0 +1,10 @@
+id = "soulshale-decentholograms"
+name = "SoulshaleDecentHolograms"
+version = "1.0.1"
+api = "1.0"
+library = "soulshale_decentholograms"
+threading = "concurrent"
+uses = ["files", "network"]
+description = "Holograms for Soulshale: a Rust re-implementation of the behaviour and file formats of DecentHolograms."
+authors = ["MobilGame06"]
+website = "https://github.com/MobilGame06/soulshale-decentholograms"

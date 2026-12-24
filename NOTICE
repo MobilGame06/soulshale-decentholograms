@@ -1,0 +1,33 @@
+soulshale-decentholograms
+Copyright (C) 2026 MobilGame06 and contributors
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License, version 3, as published by the Free Software Foundation. It is
+distributed WITHOUT ANY WARRANTY. See the file LICENSE.
+
+Origin
+------
+This plugin is an unofficial port of DecentHolograms for the Soulshale server, written in Rust.
+It is not affiliated with, endorsed by or supported by the DecentHolograms team.
+
+  DecentHolograms
+  Copyright (C) DecentSoftware and contributors
+  https://github.com/DecentSoftware-eu/DecentHolograms
+  License: GNU General Public License, version 3
+
+The Rust code was written from the public wiki (https://wiki.decentholograms.eu/) and from reading
+the source of the original to match its behaviour. The following follow the original closely and
+are derived from it:
+
+  - the command and message texts (`lang.yml`) and the command descriptions,
+  - the default configuration and the attribute defaults,
+  - the animation definitions and their arithmetic,
+  - the file formats of holograms, displays and animations,
+  - the names of commands, arguments, permission nodes, flags and actions.
+
+Because of that, this plugin as a whole is licensed under the GPL-3.0 like the original, and the
+source code of every release is available at
+https://github.com/MobilGame06/soulshale-decentholograms.
+
+Third-party Rust crates are used under their own licenses (MIT or Apache-2.0 and similar, which are
+compatible with the GPL-3.0); see Cargo.lock for the list.
