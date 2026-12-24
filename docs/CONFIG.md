@@ -26,6 +26,26 @@ default and log a warning; numbers outside the range are clamped (and logged).
 | `click.hitbox-min-height` | 0.3 | 0..64 blocks, minimum height of the click box |
 | `custom-replacements.<token>` | `[x]` `[X]` full block, `[/]`, `[,]`, `[,,]`, `[,,,]`, `[p]` `[P]` bullet, `[\|]` | plain text replacement in lines |
 
+## editor
+
+The web editor opened with `/dh editor` (see [COMMANDS.md](COMMANDS.md#dh-editor)). The HTTP server
+only runs while a session is open. Changes of `bind` and `port` apply the next time it starts;
+`session-minutes`, `max-sessions` and `allow-delete` apply to the next `/dh editor`.
+
+| Key | Default | Range / meaning |
+|---|---|---|
+| `editor.enabled` | true | `false` switches `/dh editor` off |
+| `editor.bind` | `0.0.0.0` | IP address the listener binds to; `127.0.0.1` for local use only (then use a reverse proxy or an SSH tunnel) |
+| `editor.port` | 8765 | 1..65535; if it is taken, `/dh editor` says so and logs one warning |
+| `editor.public-url` | empty | address in the link, e.g. `https://holo.example.org` (empty: `http://<bind address or localhost>:<port>`); must start with `http://` or `https://` |
+| `editor.session-minutes` | 30 | minutes without a request until a session ends, 1..1440 |
+| `editor.max-sessions` | 8 | sessions at once, 1..64 |
+| `editor.allow-delete` | true | `false`: the editor cannot delete holograms |
+
+The page and the API speak plain HTTP. For a server reachable from the internet put a reverse proxy
+with HTTPS in front and set `public-url`, or keep `bind: 127.0.0.1` and use a tunnel. The token in
+the link is 256 bits of randomness; every session is limited to 60 requests per minute.
+
 ## damage-display / healing-display
 
 | Key | Default | Meaning |

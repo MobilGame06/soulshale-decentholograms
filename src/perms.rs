@@ -31,7 +31,7 @@ pub const DEFAULT: &str = "dh.default";
 pub const COMMAND: &str = "dh.command";
 
 /// Single command nodes below `dh.command`.
-const SINGLE: &[&str] = &["reload", "list", "help", "convert"];
+const SINGLE: &[&str] = &["reload", "list", "help", "convert", "editor"];
 
 /// `(group, sub nodes)` below `dh.command`.
 pub const GROUPS: &[(&str, &[&str])] = &[

@@ -423,6 +423,10 @@ impl FrameSource for AnimationSet {
     fn next_due(&self, text: &str, tick: u64) -> Option<u64> {
         AnimationSet::next_due(self, text, tick)
     }
+
+    fn custom_names(&self) -> Vec<String> {
+        AnimationSet::custom_names(self)
+    }
 }
 
 /// A text line with its animation tags cut out (the display hologram form).

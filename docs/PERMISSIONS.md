@@ -9,7 +9,7 @@ A command runs when the sender has `dh.admin`, or the command's node, or a group
 | `dh.default` | everyone | `/dh` and `/dh version` |
 | `dh.command` | op | all command nodes |
 | `dh.command.version`, `dh.command.decentholograms` | everyone | version |
-| `dh.command.reload`, `.list`, `.help`, `.convert` | op | the single commands |
+| `dh.command.reload`, `.list`, `.help`, `.convert`, `.editor` | op | the single commands |
 | `dh.command.features[.list\|info\|enable\|disable\|reload\|help]` | op | `/dh features` |
 | `dh.command.profiler[.help\|start\|stop\|reset\|stats]` | op | `/dh profiler` |
 | `dh.command.holograms[...]`, `dh.command.lines[...]`, `dh.command.pages[...]`, `dh.command.displays[...]` | op | the hologram commands (see FEATURES.md section 2) |
@@ -22,3 +22,10 @@ Not command nodes, free to choose: the `permission` of a hologram or a line (who
 
 `/dh convert` writes holograms and reads a file from the server's disk: give
 `dh.command.convert` only to trusted admins.
+
+`/dh editor` (node `dh.command.editor`) opens the web editor. The editor then applies each change
+against the permissions of the session owner at that moment, using the nodes of the equivalent
+commands (`dh.command.holograms.create`, `.delete`, `.rename`, `.clone`, `.enable`, `.disable`,
+`.move`, `.setfacing`, ..., `dh.command.lines.*`, `dh.command.pages.*`); see
+[COMMANDS.md](COMMANDS.md#dh-editor). Give `dh.command.editor` only to people who may edit
+holograms: the session link works like a login for as long as it lives.

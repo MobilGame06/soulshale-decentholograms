@@ -155,6 +155,11 @@ pub trait FrameSource: Send + Sync {
         set::AnimationSet::replace_rainbow(&out, tick)
     }
 
+    /// Names of the custom animations (the web editor lists them); none by default.
+    fn custom_names(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The first tick after `tick` at which [`expand`](Self::expand) of `text` can give another
     /// result; `None` when it never changes. The default is "next tick" (always safe).
     fn next_due(&self, _text: &str, tick: u64) -> Option<u64> {

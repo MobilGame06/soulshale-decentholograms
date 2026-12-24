@@ -8,7 +8,7 @@ table in `src/commands/spec.rs` (and `displays.rs`, `features.rs`, `convert.rs`)
 
 Contents: [Conventions](#conventions), [General](#general), [/dh hologram](#dh-hologram),
 [/dh lines](#dh-lines), [/dh pages](#dh-pages), [/dh displays](#dh-displays),
-[/dh features](#dh-features), [/dh profiler](#dh-profiler), [/dh convert](#dh-convert),
+[/dh features](#dh-features), [/dh profiler](#dh-profiler), [/dh convert](#dh-convert), [/dh editor](#dh-editor),
 [Text formatting quick reference](#text-formatting-quick-reference), [Try it](#try-it).
 
 ## Conventions
@@ -54,6 +54,7 @@ Contents: [Conventions](#conventions), [General](#general), [/dh hologram](#dh-h
 | `/dh reload` | | | `dh.command.reload` | no |
 | `/dh list [page]` | | `[page]` integer, default 1 | `dh.command.list` | no |
 | `/dh convert <plugin> [file]` | | see [/dh convert](#dh-convert) | `dh.command.convert` | no |
+| `/dh editor [close]` | | `close` ends your sessions | `dh.command.editor` | no |
 
 * `/dh` alone, and any unknown word for a sender without `dh.admin`, shows the version line.
   Admins get "unknown sub command" plus the hint to use `/dh help`.
@@ -294,6 +295,29 @@ an internal timing tool for debugging performance. It records nothing until star
 all timers by total time (average, calls, P50/P95/P99 as histogram buckets); `stats <timer>` shows
 one timer in detail. Timer names: `render.diff`, `render.platform`, `post_process.*`,
 `feature.display`, `placeholder.resolve`.
+
+## /dh editor
+
+`/dh editor` (node `dh.command.editor`, default op) opens a session of the web editor and prints a
+clickable link (`http://<host>:<port>/e/<token>/`, or `editor.public-url` when set). Open it in a
+browser; the page lists every hologram and saves your changes as one batch. The console gets the
+link as text. `/dh editor close` ends all your sessions; the HTTP server stops with the last one.
+
+* The link is the key: anyone who has it can use the session with your permissions. Do not share
+  it. A session ends after `editor.session-minutes` without a request (default 30) or with
+  `/dh editor close`; at most `editor.max-sessions` (default 8) sessions exist at once.
+* Every change is checked when it is applied, against the permissions you have **at that moment**,
+  with the nodes of the equivalent commands: `dh.command.holograms.create` / `delete` / `rename` /
+  `clone` / `enable` / `disable` for those operations, and for an update one node per kind of
+  difference (`move`, `setfacing`, `setdisplayrange`, ..., `dh.command.lines.set` / `height` /
+  `add` / `remove`, `dh.command.pages.add` / `addaction` ...). `dh.admin`, `dh.command` and group
+  nodes grant as usual. The console may do everything. A player who went offline can change
+  nothing.
+* Answers: "the editor is switched off" (`editor.enabled: false`), "too many sessions", "port in use"
+  (change `editor.port`) and "could not start" (bind error, one warning in the log; there is no
+  retry loop).
+* Configuration: the `editor:` section, see [CONFIG.md](CONFIG.md). The HTTP interface is described
+  in [EDITOR-API.md](EDITOR-API.md).
 
 ## /dh convert
 

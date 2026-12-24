@@ -442,3 +442,14 @@ dependencies without asking, no `unwrap()` on user input, no `todo!()`.
   parsing and boundary cases.
 - One manual in-server checklist, `docs/testing/LIVE-TEST.md` (see `docs/testing/INDEX.md`), covers what
   mocks cannot: entity metadata, hitboxes, respawn handling, Bedrock, performance with many viewers.
+
+## Web editor (`src/editor/`)
+
+`/dh editor` creates a session and starts a small HTTP server on demand (`editor::service`). The
+whole module is pure `std` behind the `editor::Backend` trait and is tested with a fake host and
+loopback sockets (`editor/testing.rs`); the SDK is touched only in `host/editor.rs`, which
+implements `Backend` and runs the jobs the HTTP threads queue on the 1-tick task, so every
+change is applied on the server thread (`editor::apply`, with the validation, edit lock, save and
+engine refresh of the commands). Revisions are found by comparing the `Arc` snapshots of the
+registry (`editor::revisions`), so changes by commands and reloads are seen too. The contract is
+[EDITOR-API.md](EDITOR-API.md).

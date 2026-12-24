@@ -50,6 +50,14 @@ healing-display:
   duration: 40
   appearance: '&a+ {heal}'
   height: 0
+editor:                   # the web editor, see docs/CONFIG.md
+  enabled: true
+  bind: '0.0.0.0'         # address of the listener
+  port: 8765              # 1..65535
+  public-url: ''          # e.g. https://holo.example.org (empty: http://<bind or localhost>:<port>)
+  session-minutes: 30     # idle time until a session ends, 1..1440
+  max-sessions: 8         # 1..64
+  allow-delete: true      # the editor may delete holograms
 custom-replacements:
   '[x]': '\u{2588}'
   '[X]': '\u{2588}'
@@ -125,9 +133,44 @@ pub struct DisplayFeature {
     pub height: f64,
 }
 
+/// The `editor:` section: the web editor opened with `/dh editor`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditorConfig {
+    /// Whether `/dh editor` works at all.
+    pub enabled: bool,
+    /// Address the listener binds to.
+    pub bind: String,
+    /// TCP port, 1..=65535.
+    pub port: u16,
+    /// Base URL in the link (empty: built from `bind` and `port`), without a trailing slash.
+    pub public_url: String,
+    /// Idle minutes until a session ends, 1..=1440.
+    pub session_minutes: u32,
+    /// Most sessions at once, 1..=64.
+    pub max_sessions: u32,
+    /// Whether the editor may delete holograms.
+    pub allow_delete: bool,
+}
+
+impl Default for EditorConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            bind: "0.0.0.0".to_owned(),
+            port: 8765,
+            public_url: String::new(),
+            session_minutes: 30,
+            max_sessions: 8,
+            allow_delete: true,
+        }
+    }
+}
+
 /// The whole `config.yml`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
+    /// `editor.*`.
+    pub editor: EditorConfig,
     /// `defaults.*`.
     pub defaults: Defaults,
     /// `update-checker`.
@@ -165,6 +208,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            editor: EditorConfig::default(),
             defaults: Defaults::default(),
             update_checker: false,
             click_cooldown: 1,
@@ -309,6 +353,39 @@ impl Reader<'_> {
         }
     }
 
+    fn editor(&mut self, d: &EditorConfig) -> EditorConfig {
+        let p = |k: &'static str| ["editor", k];
+        let mut bind = self.string(&p("bind"), &d.bind).trim().to_owned();
+        if bind.parse::<std::net::IpAddr>().is_err() {
+            self.warnings.push(format!(
+                "editor.bind: `{bind}` is not an IP address, using {}",
+                d.bind
+            ));
+            bind.clone_from(&d.bind);
+        }
+        let mut public_url = self.string(&p("public-url"), &d.public_url);
+        public_url = public_url.trim().trim_end_matches('/').to_owned();
+        if !public_url.is_empty()
+            && !(public_url.starts_with("http://") || public_url.starts_with("https://"))
+        {
+            self.warnings.push(
+                "editor.public-url: must start with http:// or https://, using the default"
+                    .to_owned(),
+            );
+            public_url.clear();
+        }
+        EditorConfig {
+            enabled: self.boolean(&p("enabled"), d.enabled),
+            bind,
+            port: u16::try_from(self.uint(&p("port"), 1, 65_535, u32::from(d.port)))
+                .unwrap_or(d.port),
+            public_url,
+            session_minutes: self.uint(&p("session-minutes"), 1, 1440, d.session_minutes),
+            max_sessions: self.uint(&p("max-sessions"), 1, 64, d.max_sessions),
+            allow_delete: self.boolean(&p("allow-delete"), d.allow_delete),
+        }
+    }
+
     fn feature(&mut self, section: &'static str, d: &DisplayFeature) -> DisplayFeature {
         let p = |k: &'static str| [section, k];
         DisplayFeature {
@@ -372,6 +449,7 @@ impl Config {
             ),
             down_origin: r.boolean(&["defaults", "down-origin"], d.down_origin),
         };
+        let editor = r.editor(&base.editor);
         let damage_display = r.feature("damage-display", &base.damage_display);
         let healing_display = r.feature("healing-display", &base.healing_display);
         let replacements = match at(&root, &["custom-replacements"]) {
@@ -390,6 +468,7 @@ impl Config {
             }
         };
         let config = Config {
+            editor,
             defaults,
             update_checker: r.boolean(&["update-checker"], base.update_checker),
             click_cooldown: r.uint(&["click-cooldown"], 1, 300, base.click_cooldown),
@@ -511,6 +590,26 @@ mod tests {
         assert!((c.hitbox_width - 2.0).abs() < 1e-9);
         assert!((c.hitbox_min_height - 0.3).abs() < 1e-9);
         assert_eq!(w.len(), 1, "{w:?}");
+    }
+
+    #[test]
+    fn editor_section_is_read_and_clamped() {
+        let (c, w) = Config::from_yaml(
+            "editor:\n  enabled: false\n  bind: '127.0.0.1'\n  port: 70000\n  public-url: 'https://h.example.org/'\n  session-minutes: 0\n  max-sessions: 100\n  allow-delete: false\n",
+        );
+        assert!(!c.editor.enabled && !c.editor.allow_delete);
+        assert_eq!(c.editor.bind, "127.0.0.1");
+        assert_eq!(c.editor.port, 65_535);
+        assert_eq!(c.editor.public_url, "https://h.example.org");
+        assert_eq!((c.editor.session_minutes, c.editor.max_sessions), (1, 64));
+        assert_eq!(w.len(), 3, "{w:?}");
+    }
+
+    #[test]
+    fn editor_bad_values_keep_the_defaults() {
+        let (c, w) = Config::from_yaml("editor:\n  bind: 'not an ip'\n  public-url: 'ftp://x'\n");
+        assert_eq!(c.editor, EditorConfig::default());
+        assert_eq!(w.len(), 2, "{w:?}");
     }
 
     #[test]

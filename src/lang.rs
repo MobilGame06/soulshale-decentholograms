@@ -47,6 +47,28 @@ pub const PHRASES: &[(&str, &str)] = &[
         "command.version",
         "{prefix}&b%1$s&7 version &b%2$s&7 for Soulshale.",
     ),
+    (
+        "editor.disabled",
+        "{prefix}&cThe web editor is switched off (editor.enabled in config.yml).",
+    ),
+    ("editor.link", "{prefix}Open the editor: &b&n%1$s"),
+    (
+        "editor.link_hover",
+        "&7Click to open the hologram editor in your browser.",
+    ),
+    ("editor.closed", "{prefix}Closed %1$s editor session(s)."),
+    (
+        "editor.limit",
+        "{prefix}&cToo many editor sessions are open (limit %1$s). Close yours with &f/dh editor close&c or wait until one expires.",
+    ),
+    (
+        "editor.port_in_use",
+        "{prefix}&cThe editor could not start: port %1$s is already in use. Change editor.port in config.yml.",
+    ),
+    (
+        "editor.bind_failed",
+        "{prefix}&cThe editor could not start: %1$s",
+    ),
     ("command.help_header", " &3&lDECENT HOLOGRAMS HELP"),
     ("command.help_line", " &8• &b%1$s &8- &7%2$s"),
     ("command.help_aliases", " &7Aliases: &b%1$s"),

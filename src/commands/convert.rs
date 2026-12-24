@@ -342,6 +342,7 @@ mod tests {
             players: &NoPlayers,
             host: &crate::commands::NoHost,
             displays: &crate::model::display::hub::DisplayHub::new(),
+            editor: &crate::editor::NoEditor,
         };
         f(&env)
     }

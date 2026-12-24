@@ -8,6 +8,7 @@ use crate::contracts::{
     EngineControl, HologramEdit, IdleEngine, MemoryRegistry, NoPersist, NoPlayers, Persist,
     PlayerDirectory,
 };
+use crate::editor::{EditorControl, NoEditor};
 use crate::engine::click::{ClickCooldown, ClickIndex};
 use crate::engine::tick::TickState;
 use crate::model::animation::{FrameSource, NoAnimations};
@@ -67,6 +68,8 @@ pub struct Runtime {
     pub engine: Slot<dyn EngineControl>,
     /// File persistence (WP1 installs the file-backed one).
     pub persist: Slot<dyn Persist>,
+    /// The web editor (`/dh editor`); the host adapter installs the real service.
+    pub editor: Arc<Slot<dyn EditorControl>>,
     /// Online players (WP4 installs the SDK directory).
     pub players: Arc<Slot<dyn PlayerDirectory>>,
     /// Host placeholder resolution (WP2).
@@ -111,6 +114,7 @@ impl Runtime {
             backend: Arc::new(Slot::new(Arc::new(NotImplementedBackend::default()))),
             engine: Slot::new(Arc::new(IdleEngine)),
             persist: Slot::new(Arc::new(NoPersist)),
+            editor: Arc::new(Slot::new(Arc::new(NoEditor))),
             players: Arc::new(Slot::new(Arc::new(NoPlayers))),
             resolver: Arc::new(Slot::new(Arc::new(NoPlaceholders))),
             colors: Arc::new(Slot::new(Arc::new(HexColors))),

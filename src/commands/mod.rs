@@ -113,6 +113,8 @@ pub struct Env<'a> {
     pub host: &'a dyn CommandHost,
     /// The display holograms (`/dh displays`).
     pub displays: &'a DisplayHub,
+    /// The web editor (`/dh editor`).
+    pub editor: &'a dyn crate::editor::EditorControl,
 }
 
 impl Env<'_> {
@@ -167,6 +169,15 @@ pub enum Reply {
     },
     /// The page switcher below a list.
     Pager(Pager),
+    /// Text that opens `url` in the browser when clicked (the editor link).
+    OpenUrl {
+        /// The text.
+        text: String,
+        /// The hover text.
+        hover: String,
+        /// The address to open.
+        url: String,
+    },
 }
 
 /// The page switcher: `<left> <middle> <right>` where the arrows click when there is a page.
@@ -194,7 +205,7 @@ impl Reply {
     pub fn plain(&self) -> String {
         match self {
             Reply::Text(t) => t.clone(),
-            Reply::Suggest { text, .. } => text.clone(),
+            Reply::Suggest { text, .. } | Reply::OpenUrl { text, .. } => text.clone(),
             Reply::Pager(p) => format!("{}{}{}", p.left, p.middle, p.right),
         }
     }

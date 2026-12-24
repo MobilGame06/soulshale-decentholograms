@@ -299,6 +299,15 @@ pub static SPECS: &[CommandSpec] = &[
         false,
         "Show list of all Holograms.",
     ),
+    cmd(
+        Group::General,
+        "editor",
+        &[],
+        &[arg("action", ArgKind::Choice(&["close"]), true)],
+        "editor",
+        false,
+        "Open the web editor for holograms (close: end your sessions).",
+    ),
     // ---- /dh hologram ----
     cmd(
         Group::Hologram,

@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Web editor: `/dh editor` (node `dh.command.editor`, default op, player and console) prints a link to a browser editor for holograms, like the LuckPerms editor. The plugin starts a small HTTP server with the first session and stops it with the last one; the link holds a random 256 bit token. Changes are sent as a batch, checked by the same rules as the commands (names, limits, per node permissions of the sender) and applied on the server thread, so viewers see them at once. Other changes (commands, reload, other editors) show up in the open editor by long polling. `/dh editor close` ends your sessions. Configure it in the new `editor:` section of `config.yml` (`enabled`, `bind`, `port`, `public-url`, `session-minutes`, `max-sessions`, `allow-delete`). The HTTP contract is `docs/EDITOR-API.md`.
+- New dependencies: `serde_json` and `getrandom`.
+
 ## [1.0.1] - 2026-12-24
 
 ### Changed

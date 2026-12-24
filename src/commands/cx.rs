@@ -45,6 +45,20 @@ pub fn name_allowed(name: &str) -> bool {
     crate::model::is_valid_name(name) && name.len() <= MAX_NAME_LEN && !is_reserved_file_name(name)
 }
 
+/// [`Cx::name_taken`] on a registry: whether a hologram exists whose name equals `name`
+/// ignoring case, other than `except`. The web editor uses the same rule.
+#[must_use]
+pub fn registry_name_taken(
+    registry: &dyn crate::contracts::HologramView,
+    name: &str,
+    except: Option<&str>,
+) -> bool {
+    registry
+        .names()
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(name) && Some(n.as_str()) != except)
+}
+
 /// A handler stopped after it had put its message into the reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stop;
@@ -106,11 +120,7 @@ impl<'e, 'a> Cx<'e, 'a> {
     /// and `shop` must not both exist.
     #[must_use]
     pub fn name_taken(&self, name: &str, except: Option<&str>) -> bool {
-        self.env
-            .registry
-            .names()
-            .iter()
-            .any(|n| n.eq_ignore_ascii_case(name) && Some(n.as_str()) != except)
+        registry_name_taken(self.env.registry, name, except)
     }
 
     /// A hologram by name, or the `hologram.does_not_exist` message.
@@ -393,6 +403,37 @@ pub(crate) mod testing {
         }
     }
 
+    /// Records what `/dh editor` asked and answers with a fixed outcome.
+    pub struct RecEditor {
+        pub outcome: Mutex<crate::editor::OpenOutcome>,
+        pub opened: Mutex<Vec<crate::editor::Owner>>,
+        pub closed: Mutex<Vec<crate::editor::Owner>>,
+    }
+
+    impl Default for RecEditor {
+        fn default() -> Self {
+            RecEditor {
+                outcome: Mutex::new(crate::editor::OpenOutcome::Link(
+                    "http://localhost:8765/e/abc/".to_owned(),
+                )),
+                opened: Mutex::new(Vec::new()),
+                closed: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl crate::editor::EditorControl for RecEditor {
+        fn open(&self, owner: &crate::editor::Owner) -> crate::editor::OpenOutcome {
+            self.opened.lock().unwrap().push(owner.clone());
+            self.outcome.lock().unwrap().clone()
+        }
+        fn close(&self, owner: &crate::editor::Owner) -> usize {
+            self.closed.lock().unwrap().push(owner.clone());
+            2
+        }
+        fn shutdown(&self) {}
+    }
+
     /// Fixed list of players.
     #[derive(Default)]
     pub struct FakePlayers {
@@ -462,6 +503,7 @@ pub(crate) mod testing {
         pub host: FakeHost,
         pub sender: Sender,
         pub displays: crate::model::display::hub::DisplayHub,
+        pub editor: RecEditor,
     }
 
     pub const ME: PlayerId = PlayerId(1);
@@ -494,6 +536,7 @@ pub(crate) mod testing {
                 },
                 sender: Sender::Player(ME),
                 displays: crate::model::display::hub::DisplayHub::new(),
+                editor: RecEditor::default(),
             }
         }
 
@@ -544,6 +587,7 @@ pub(crate) mod testing {
                 players: &self.players,
                 host: &self.host,
                 displays: &self.displays,
+                editor: &self.editor,
             }
         }
 

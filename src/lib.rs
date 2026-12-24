@@ -6,7 +6,7 @@
 //!
 //! Pure, unit-tested modules: [`model`], [`config`], [`lang`], [`store`], [`text`], [`render`],
 //! [`engine`], [`commands`], [`perms`], [`api`], [`bungee`], [`sound`], [`features`], [`convert`],
-//! [`plugin`], [`contracts`], [`runtime`]. SDK wiring: [`host`] and this file.
+//! [`plugin`], [`contracts`], [`runtime`], [`editor`]. SDK wiring: [`host`] and this file.
 
 #![forbid(unsafe_code)]
 
@@ -16,6 +16,7 @@ pub mod commands;
 pub mod config;
 pub mod contracts;
 pub mod convert;
+pub mod editor;
 pub mod engine;
 pub mod features;
 pub mod host;

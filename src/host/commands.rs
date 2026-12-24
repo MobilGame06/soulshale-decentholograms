@@ -95,6 +95,7 @@ fn with_env<T>(
     let rt = &plugin.runtime;
     let (engine, players, persist) = (rt.engine.get(), rt.players.get(), rt.persist.get());
     let core = rt.core.get();
+    let editor = rt.editor.get();
     let host = SdkHost { ctx };
     let env = Env {
         lang: &core.lang,
@@ -109,6 +110,7 @@ fn with_env<T>(
         players: &*players,
         host: &host,
         displays: &rt.displays,
+        editor: &*editor,
     };
     f(&env)
 }
@@ -157,6 +159,12 @@ fn send(inv: &Invocation<'_>, reply: &Reply) -> Result<()> {
             hover,
         ))),
         Reply::Pager(p) => inv.reply(&pager_text(p)),
+        Reply::OpenUrl { text, hover, url } => inv.reply(&Text::json(format!(
+            "{{\"text\":\"\",\"extra\":[{}],\"click_event\":{{\"action\":\"open_url\",\"url\":{}}},\"hover_event\":{{\"action\":\"show_text\",\"value\":{}}}}}",
+            Text::legacy(text).as_str(),
+            json_string(url),
+            Text::legacy(hover).as_str(),
+        ))),
     }
 }
 

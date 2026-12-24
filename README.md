@@ -14,6 +14,15 @@ original to match its behaviour. Parts of it follow the original closely: comman
 treated as a derivative work and licensed under the **GPL-3.0**, like the original. See
 [NOTICE](NOTICE).
 
+## Web editor
+
+`/dh editor` prints a link to a browser editor for holograms (like the LuckPerms editor): all
+holograms, pages, lines, actions and flags in one page, saved as one batch that is checked by the
+same rules and permissions as the commands. The editor runs on a small built-in HTTP server that is
+only started while a session is open (`editor:` in `config.yml`; set `public-url` when the server
+is behind a proxy or a different address). See [docs/COMMANDS.md](docs/COMMANDS.md) and
+[docs/EDITOR-API.md](docs/EDITOR-API.md).
+
 ## Status: 1.0.0
 
 Everything described in [docs/FEATURES.md](docs/FEATURES.md) is implemented and covered by 1200+ unit
@@ -58,6 +67,7 @@ publishes a `.soul` package on a `v*` tag.
 - [docs/COMMANDS.md](docs/COMMANDS.md), [docs/CONFIG.md](docs/CONFIG.md),
   [docs/PERMISSIONS.md](docs/PERMISSIONS.md), [docs/PLACEHOLDERS.md](docs/PLACEHOLDERS.md),
   [docs/FILES.md](docs/FILES.md), [docs/FAQ.md](docs/FAQ.md): user documentation.
+- [docs/EDITOR-API.md](docs/EDITOR-API.md): the HTTP contract of the web editor.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): module map, data flow, threading rules, contracts.
 - [docs/FEATURES.md](docs/FEATURES.md): the behaviour specification.
 - [docs/FEASIBILITY.md](docs/FEASIBILITY.md): what the SDK can do, risks (**[verify]** items).

@@ -102,6 +102,8 @@ pub fn install(rt: &Arc<Runtime>) {
 
 /// Removes every entity the plugin spawned and writes queued saves (plugin disable).
 pub fn shutdown(rt: &Runtime) {
+    // The editor first: its listener and threads end before the rest is torn down.
+    rt.editor.get().shutdown();
     if let Some(engine) = super::events::engine() {
         let report = engine.remove_all();
         for e in report.errors {

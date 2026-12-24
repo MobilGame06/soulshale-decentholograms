@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Hologram editor</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="app" class="app">
+  <header id="topbar" class="topbar" role="banner"></header>
+  <aside id="sidebar" class="sidebar" aria-label="Holograms"></aside>
+  <main id="main" class="main" tabindex="-1">
+    <div class="boot"><div class="skeleton sk-title"></div><div class="skeleton sk-card"></div><div class="skeleton sk-card"></div></div>
+  </main>
+</div>
+<div id="drawer-root"></div>
+<div id="layer" class="layer"></div>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<noscript><p style="padding:2rem;font-family:sans-serif">The hologram editor needs JavaScript.</p></noscript>
+</body>
+</html>

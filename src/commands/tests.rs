@@ -1331,3 +1331,92 @@ fn awkward_arguments_never_panic() {
         }
     }
 }
+
+#[test]
+fn editor_command_opens_a_session_and_prints_a_clickable_link() {
+    use crate::editor::{OpenOutcome, Owner};
+    let f = Fixture::new();
+    let rich = f.rich("editor");
+    assert_eq!(rich.len(), 1);
+    match &rich[0] {
+        crate::commands::Reply::OpenUrl { text, hover, url } => {
+            assert_eq!(url, "http://localhost:8765/e/abc/");
+            assert!(text.contains(url.as_str()));
+            assert!(hover.contains("Click"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        f.editor.opened.lock().unwrap().clone(),
+        vec![Owner::Player("Me".into())]
+    );
+    let console = Fixture::new().console();
+    console.run("editor");
+    assert_eq!(
+        console.editor.opened.lock().unwrap().clone(),
+        vec![Owner::Console]
+    );
+    for (outcome, needle) in [
+        (OpenOutcome::Disabled, "switched off"),
+        (OpenOutcome::Limit, "limit 8"),
+        (OpenOutcome::PortInUse(8765), "port 8765 is already in use"),
+        (OpenOutcome::BindFailed("denied".into()), "denied"),
+    ] {
+        let f = Fixture::new();
+        *f.editor.outcome.lock().unwrap() = outcome;
+        assert!(has(&f.run("editor"), needle), "{needle}");
+    }
+}
+
+#[test]
+fn editor_close_ends_the_senders_sessions() {
+    use crate::editor::Owner;
+    let f = Fixture::new();
+    assert!(has(&f.run("editor close"), "Closed 2 editor session(s)"));
+    assert!(has(&f.run("editor CLOSE"), "Closed 2"));
+    assert_eq!(
+        f.editor.closed.lock().unwrap().clone(),
+        vec![Owner::Player("Me".into()); 2]
+    );
+    assert!(f.editor.opened.lock().unwrap().is_empty());
+    assert!(has(&f.run("editor nonsense"), "Usage: "));
+}
+
+#[test]
+fn editor_command_needs_its_node() {
+    let f = Fixture::new();
+    assert!(has(&f.run_as(&|_| false, "editor"), "not allowed"));
+    assert!(f.editor.opened.lock().unwrap().is_empty());
+    assert!(!has(
+        &f.run_as(&|n| n == "dh.command.editor", "editor"),
+        "not allowed"
+    ));
+    assert!(!has(
+        &f.run_as(&|n| n == "dh.command", "editor"),
+        "not allowed"
+    ));
+    assert!(!has(
+        &f.run_as(&|n| n == "dh.admin", "editor"),
+        "not allowed"
+    ));
+    assert!(has(
+        &f.run_as(&|n| n == "dh.command.reload", "editor"),
+        "not allowed"
+    ));
+    let nodes = crate::perms::all_nodes();
+    let n = nodes
+        .iter()
+        .find(|n| n.node == "dh.command.editor")
+        .unwrap();
+    assert_eq!(n.default, crate::perms::NodeDefault::Op);
+}
+
+#[test]
+fn editor_shows_up_in_the_help_for_those_who_may_use_it() {
+    let f = Fixture::new();
+    assert!(has(&f.run("help"), "/dh editor"));
+    assert!(!has(
+        &f.run_as(&|n| n == "dh.command.help", "help"),
+        "/dh editor"
+    ));
+}
