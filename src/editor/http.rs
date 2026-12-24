@@ -51,7 +51,7 @@ impl Request {
             .map(|(_, v)| v.as_str())
     }
 
-    /// The value of a query parameter (`since=3`), not percent decoded.
+    /// The value of a query parameter (`since=3`), not percent decoded (the asset index decodes `prefix` itself).
     #[must_use]
     pub fn query_param(&self, key: &str) -> Option<&str> {
         self.query

@@ -217,6 +217,22 @@ fn sha1_file(path: &Path) -> std::io::Result<String> {
     Ok(hex(h.finalize().as_slice()))
 }
 
+/// The file that remembers the verified SHA-1 of a cached jar (`client-x.jar` -> `client-x.jar.sha1`).
+fn sum_file(jar: &Path) -> PathBuf {
+    let mut name = jar.as_os_str().to_owned();
+    name.push(".sha1");
+    PathBuf::from(name)
+}
+
+/// Whether a cached jar still matches the SHA-1 stored when it was downloaded. A jar without that
+/// file (placed or cached by an older version) is accepted; the zip itself is checked on opening.
+fn cache_is_intact(jar: &Path) -> bool {
+    let Ok(want) = std::fs::read_to_string(sum_file(jar)) else {
+        return true;
+    };
+    sha1_file(jar).is_ok_and(|got| got == want.trim())
+}
+
 static PART: AtomicU64 = AtomicU64::new(0);
 
 /// The asset service: state, download and serving.
@@ -228,6 +244,8 @@ pub struct AssetService {
     done: AtomicU64,
     total: AtomicU64,
     cancel: AtomicBool,
+    /// The thread of the running download, so that `shutdown` can wait for its `curl` to be killed.
+    worker: Mutex<Option<std::thread::JoinHandle<()>>>,
     skins: Skins,
 }
 
@@ -253,6 +271,7 @@ impl AssetService {
             done: AtomicU64::new(0),
             total: AtomicU64::new(0),
             cancel: AtomicBool::new(false),
+            worker: Mutex::new(None),
             skins,
         }
     }
@@ -283,8 +302,25 @@ impl AssetService {
     }
 
     /// Cancels a running download (plugin shutdown).
+    ///
+    /// Waits (at most two seconds) until the download thread has killed its `curl` and removed the
+    /// partial file, because the process may end right after this call.
     pub fn shutdown(&self) {
         self.cancel.store(true, Ordering::SeqCst);
+        let handle = self
+            .worker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(handle) = handle {
+            let until = Instant::now() + Duration::from_secs(2);
+            while !handle.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            }
+        }
     }
 
     fn cache_file(cfg: &AssetConfig) -> Option<PathBuf> {
@@ -338,7 +374,12 @@ impl AssetService {
         if g.state == State::Missing && !g.checked {
             g.checked = true;
             if let Some(path) = Self::cache_file(&g.cfg).filter(|p| p.exists()) {
-                match Jar::open(&path) {
+                let opened = if cache_is_intact(&path) {
+                    Jar::open(&path)
+                } else {
+                    Err("the cached jar does not match its SHA-1 checksum".to_owned())
+                };
+                match opened {
                     Ok(j) => {
                         g.jar = Some(Arc::new(j));
                         g.state = State::Ready;
@@ -347,6 +388,7 @@ impl AssetService {
                     }
                     Err(_) => {
                         let _ = std::fs::remove_file(&path);
+                        let _ = std::fs::remove_file(sum_file(&path));
                     }
                 }
             }
@@ -402,10 +444,15 @@ impl AssetService {
             let spawned = std::thread::Builder::new()
                 .name("dh-editor-assets".to_owned())
                 .spawn(move || me.run(&cfg));
-            if let Err(e) = spawned {
-                g.state = State::Error;
-                g.message = format!("the download thread could not start: {e}");
-                g.retry_at = Some(self.clock.now() + BACKOFF);
+            match spawned {
+                Ok(handle) => {
+                    *self.worker.lock().unwrap_or_else(PoisonError::into_inner) = Some(handle);
+                }
+                Err(e) => {
+                    g.state = State::Error;
+                    g.message = format!("the download thread could not start: {e}");
+                    g.retry_at = Some(self.clock.now() + BACKOFF);
+                }
             }
         }
         self.snapshot(&g)
@@ -478,7 +525,11 @@ impl AssetService {
             format!("the jar could not be saved: {e}")
         })?;
         match Jar::open(&final_path) {
-            Ok(j) => Ok((j, pick.id)),
+            Ok(j) => {
+                // Best effort: without it the jar is still used, just not re-verified on start.
+                let _ = std::fs::write(sum_file(&final_path), &dl.sha1);
+                Ok((j, pick.id))
+            }
             Err(e) => {
                 let _ = std::fs::remove_file(&final_path);
                 Err(e)
@@ -562,6 +613,25 @@ fn skin_error(e: &SkinError) -> Response {
     }
 }
 
+/// Decodes `%XX` escapes of a query value (`+` stays a plus). `None` for a broken escape or text
+/// that is not UTF-8.
+fn percent_decode(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = raw.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 /// Answers a request below `assets/` (`rest` is the path after `assets`). The token is checked
 /// and the rate limit applied by the caller.
 #[must_use]
@@ -585,7 +655,9 @@ pub fn route(svc: &Arc<AssetService>, req: &Request, rest: &[&str]) -> Response 
             }
         }
         ["index"] if get => {
-            let prefix = req.query_param("prefix").unwrap_or("");
+            // Browsers send `items%2F` (encodeURIComponent); the check below sees the decoded text.
+            let decoded = req.query_param("prefix").and_then(percent_decode);
+            let prefix = decoded.as_deref().unwrap_or("");
             if !jar::allowed_prefix(prefix) {
                 return Response::error(
                     400,

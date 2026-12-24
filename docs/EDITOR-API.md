@@ -189,7 +189,10 @@ routes are behind the token, count against a separate limit of 600 requests per 
   {"error":"not_ready"}` while the state is not `ready`.
 * `GET assets/index?prefix=textures/item/` -> JSON array of the full relative names (below
   `assets/minecraft/`, sorted, at most 20000) that start with the prefix. The prefix must start with
-  an allowed prefix; otherwise `400`.
+  an allowed prefix; otherwise `400`. The value may be percent-encoded (`items%2F`) and is decoded
+  before the check.
+  The downloaded jar is stored with a `.sha1` file; a cached jar that no longer matches it is deleted
+  and the state is `missing` again.
 * `GET assets/skin/<name-or-value>` -> `image/png` skin (64x64 or 64x32). `<name-or-value>` is a
   player name (`[A-Za-z0-9_]{1,16}`), a UUID (32 hex digits, or dashed), a 64 hex digit texture
   hash, or a Base64 texture value of a profile (URL-safe alphabet, with or without `=`).

@@ -1121,3 +1121,14 @@ mod assets_integration {
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s)
     }
 }
+
+/// Legacy 64x32 skins (e.g. Notch) have an opaque black hat layer; the preview must apply the
+/// client's transparency hack before drawing the head, and use the fixed texture for the skull.
+#[test]
+fn preview_fixes_legacy_skins_before_drawing_heads() {
+    let js = super::pages::MC3D_JS;
+    assert!(js.contains("function legacySkin("));
+    assert!(js.contains("bmp.height !== 32"));
+    assert!(js.contains("x.clearRect(32, 0, 32, 16)"));
+    assert!(js.contains("new Tex('skin', legacySkin(skinBmp)"));
+}

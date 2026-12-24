@@ -449,12 +449,26 @@ var SKULL = {
   player: { tex: null, w: 64, h: 64, hat: true },
   dragon: { tex: 'entity/enderdragon/dragon.png', w: 256, h: 256, hat: false, dragon: true }
 };
+/* Legacy 64x32 skins (like Notch's): the client forces the head opaque and drops the hat layer when it
+   has no transparent pixel at all ("legacy skin transparency hack"), otherwise it would be a black box. */
+function legacySkin(bmp) {
+  if (!bmp || bmp.height !== 32) return bmp;
+  var c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  var x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bmp, 0, 0);
+  var hat = x.getImageData(32, 0, 32, 16), d = hat.data, solid = true, i;
+  for (i = 3; i < d.length; i += 4) if (d[i] < 128) { solid = false; break; }
+  if (solid) x.clearRect(32, 0, 32, 16);
+  var head = x.getImageData(0, 0, 32, 16), h = head.data;
+  for (i = 3; i < h.length; i += 4) h[i] = 255;
+  x.putImageData(head, 0, 0);
+  return c;
+}
 /* head: 8x8x8 box standing on the block floor (y -0.5..0), front towards +z */
 async function skullQuads(kind, skinBmp) {
   var k = SKULL[kind]; if (!k) return null;
   var tex;
   if (kind === 'player') {
-    if (skinBmp) { tex = new Tex('skin', skinBmp, null, false); }
+    if (skinBmp) { tex = new Tex('skin', legacySkin(skinBmp), null, false); }
     else tex = await getTex('textures/entity/player/wide/steve.png');
   } else tex = await getTex(texPath(k.tex));
   var tw = k.w, th = k.h;

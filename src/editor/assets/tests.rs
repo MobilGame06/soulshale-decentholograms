@@ -180,7 +180,7 @@ fn missing_then_downloading_then_ready() {
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
-    assert_eq!(leftovers, ["client-1.21.4.jar"]);
+    assert_eq!(leftovers, ["client-1.21.4.jar", "client-1.21.4.jar.sha1"]);
     assert!(env.warnings.lock().unwrap().is_empty());
     // Prepare when ready changes nothing.
     assert_eq!(env.svc.prepare().state, State::Ready);
@@ -280,6 +280,27 @@ fn the_index_lists_by_prefix() {
         "index?prefix=sounds/",
         "index?prefix=/",
         "index?prefix=textures/../x",
+    ] {
+        assert_eq!(get(&env.svc, bad).status, 400, "{bad}");
+    }
+}
+
+#[test]
+fn the_index_prefix_is_percent_decoded_like_a_browser_sends_it() {
+    let env = ready_env("index-encoded");
+    // `encodeURIComponent("textures/item/")`
+    let r = get(&env.svc, "index?prefix=textures%2Fitem%2F");
+    assert_eq!(r.status, 200);
+    let v: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(v, json!(["textures/item/diamond_sword.png"]));
+    for bad in [
+        "index?prefix=%2E%2E%2F",
+        "index?prefix=textures%2F%2e%2e%2Fx",
+        "index?prefix=textures%2F%zz",
+        "index?prefix=textures%2F%",
+        "index?prefix=textures%2F%ff",
+        "index?prefix=sounds%2F",
+        "index?prefix=textures%00",
     ] {
         assert_eq!(get(&env.svc, bad).status, 400, "{bad}");
     }
@@ -476,6 +497,32 @@ fn a_corrupt_cache_file_is_removed() {
 }
 
 #[test]
+fn a_cache_file_changed_after_the_download_is_detected_and_removed() {
+    let env = ready_env("flipped");
+    let file = env.dir.join("cache").join("client-1.21.4.jar");
+    let sum = env.dir.join("cache").join("client-1.21.4.jar.sha1");
+    assert_eq!(std::fs::read_to_string(&sum).unwrap(), sha1_hex(&env.jar));
+    let new = || {
+        let svc = Arc::new(AssetService::new(
+            Arc::new(FakeFetcher::default()),
+            env.clock.clone(),
+            Box::new(|_| {}),
+        ));
+        svc.configure(env.cfg(true));
+        svc
+    };
+    // Untouched: ready without the network.
+    assert_eq!(new().status().state, State::Ready);
+    // A flipped byte inside an entry still leaves a readable zip directory.
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes[40] ^= 0xFF;
+    std::fs::write(&file, &bytes).unwrap();
+    assert_eq!(new().status().state, State::Missing);
+    assert!(!file.exists());
+    assert!(!sum.exists());
+}
+
+#[test]
 fn a_client_jar_of_the_admin_is_used_instead_of_downloading() {
     let env = Env::new("custom");
     let path = env.dir.join("mine.jar");
@@ -569,6 +616,21 @@ fn skin_lookups_do_not_need_the_jar() {
         Ok(tiny_png(64, 32)),
     );
     assert_eq!(get(&env.svc, &format!("skin/{hash}")).status, 200);
+}
+
+#[test]
+fn shutdown_returns_only_after_the_download_has_stopped() {
+    let env = Env::new("cancel-wait");
+    env.fetcher.set_delay(Duration::from_millis(300));
+    assert_eq!(env.svc.prepare().state, State::Downloading);
+    env.svc.shutdown();
+    // No waiting: the worker (that kills curl and removes the partial file) is already done.
+    let s = env.svc.status();
+    assert_eq!(s.state, State::Missing);
+    let left: Vec<_> = std::fs::read_dir(env.dir.join("cache"))
+        .map(|d| d.map(|e| e.unwrap().file_name()).collect())
+        .unwrap_or_default();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 #[test]
