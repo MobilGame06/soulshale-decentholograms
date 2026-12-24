@@ -20,24 +20,36 @@ browser on any machine that can reach the port.
 ## A tour of the page
 
 **Top bar.** Plugin version, server name, connection state with the server revision, the number of
-holograms with unsaved changes, undo and redo, theme toggle (dark is the default, the choice is
-remembered), help, and **Review & Apply**.
+holograms with unsaved changes, undo and redo, appearance, help, and **Review & Apply**. The bar is
+translucent, so the content scrolls softly beneath it. On narrow windows (under about 860 px) the list
+of holograms moves into a slide-over panel that opens with the menu button at the left of the bar.
+
+**Appearance.** The editor follows your device: light or dark mode, reduced motion, reduced
+transparency and higher contrast. The appearance button offers **Auto** (follow the device, the
+default), **Light** and **Dark**. The choice is remembered in the browser (`localStorage`).
 
 **Sidebar.** All holograms grouped by world. Search matches names and the text of lines
-(`/` focuses the search). Filter chips: enabled, disabled, permission, modified. Badges show
-disabled, permission, page count, new, temporary and unsaved. Tick the boxes to enable, disable or
-delete several at once. The `...` button or a right click opens the context menu: open, enable or
-disable, rename, clone, teleport to it, export as YAML, delete. **New hologram** creates a draft,
-the upload button imports DecentHolograms YAML.
+(`/` focuses the search). Filter chips: enabled, disabled, permission, modified (the row of chips
+scrolls sideways when the sidebar is narrow). Badges show disabled, permission, page count, new,
+temporary and unsaved. Tick the circles to enable, disable or delete several at once. The `...`
+button, a right click or the menu key opens the context menu: open, enable or disable, rename, clone,
+teleport to it, export as YAML, delete. **New hologram** creates a draft, the upload button imports
+DecentHolograms YAML. The rows keep their DOM nodes when the list refreshes, and the list never
+redraws between a press and its click, so a click always lands.
 
-**Overview card.** Name, world, enabled, down origin, x/y/z, facing (drag the compass dial, hold
-Shift to snap to 15 degrees, or use the S/W/N/E buttons), permission node, display range, update
-range, update interval and the flags with a help text. Ranges come from the server.
+**Overview card.** Grouped lists like the Settings app: name, world, the switches for enabled and
+down origin, x/y/z, facing (drag the compass dial, hold Shift to snap to 15 degrees, or use the
+S/W/N/E segmented control), permission, display range, update range, update interval and the flags
+with a help text. The small `i` buttons next to a label explain the field. Ranges come from the
+server.
 
-**Pages and lines.** Tabs for pages: add, duplicate, delete and reorder (drag a tab or use the page
-menu). Each line has a drag handle (or Alt+Up and Alt+Down), a type button, duplicate, move, insert
-and delete. The chevron opens the details: height, offsets, own facing, line permission and flags. A
-line is text, an icon, a head, a small head or an entity; click the type button to convert it.
+**Pages and lines.** Tabs for pages: add, duplicate, delete and reorder (drag a tab with the mouse, or
+use the page menu). Each line has a drag handle, a type button, a plus button (insert a line below)
+and a more menu (duplicate, move up, move down, delete). Dragging works with a mouse, a pen and a
+finger: press the handle and move; the list scrolls when you reach the top or bottom edge, Esc
+cancels. With the keyboard use Alt+Up and Alt+Down on the handle or in the line. The chevron opens
+the details: height, offsets, own facing, line permission and flags. A line is text, an icon, a head,
+a small head or an entity; click the type button to convert it.
 
 **Preview.** Shows the current page like in the game: colours, bold, italic, underline,
 strikethrough, obfuscated text, gradients, rainbow, `&u`, and the built-in animations `colors`,
@@ -45,15 +57,17 @@ strikethrough, obfuscated text, gradients, rainbow, `&u`, and the built-in anima
 plugin. Custom animation files are not known to the page and show their plain text. Line spacing is
 proportional to the line heights, items, heads and entities are drawn as labelled placeholders,
 and the origin marker moves with "down origin". Placeholders show sample values (`{player}` is
-Steve, `{page}`, `{pages}`, a few common `%papi%` ones); switch **Raw** to see the text as stored.
+Steve, `{page}`, `{pages}`, a few common `%papi%` ones); the **Rendered / Raw** segmented control
+shows the text as stored. Animated previews have a pause button; with "reduce motion" set on the
+device the preview starts paused.
 Click a preview line to jump to its editor row. Below the preview a list shows what each click type
 does on this page.
 
 **Click actions.** Four columns (left, right, shift left, shift right). Every action has a type, an
 argument and a help text. `SOUND` has name, volume and pitch, `TELEPORT` world and coordinates,
 `PAGE` a page selector, `NEXT_PAGE`/`PREV_PAGE` an optional hologram, `MESSAGE`, `COMMAND` and
-`CONSOLE` a text field with a placeholder button. Drag actions to reorder them or to move them to
-another click type.
+`CONSOLE` a text field with a placeholder button. Drag actions by their handle to reorder them or to move them to
+another click type (or press Alt+Up and Alt+Down on the handle to reorder within a click type).
 
 ## Formatting helpers
 
@@ -84,8 +98,9 @@ and an NBT field. Entity lines use a list of the entity types of the server.
   the tab drops them. Leaving the page with unsaved changes asks for confirmation.
 * Fields are checked in the page (names, ranges from the server limits) and, after a short delay,
   by the server. Problems are listed at the top of the hologram and marked at the field.
-* **Review & Apply** (Ctrl+S) lists every changed hologram with a diff: changed fields, added,
-  removed and changed lines, changed actions, and the operations that will be sent (create, clone,
+* **Review & Apply** (Ctrl+S) opens a sheet that lists every changed hologram with a diff: changed
+  fields, added, removed and changed lines, lines that only moved (shown as "moved", not as a removal
+  plus an addition), changed actions, and the operations that will be sent (create, clone,
   rename, update, enable or disable, delete). Untick a hologram to leave it out. Apply sends one
   batch. Each change succeeds or fails on its own; failed ones stay as drafts with the error and the
   affected fields highlighted. A renamed and edited hologram is sent as a rename followed by an
@@ -93,7 +108,7 @@ and an NBT field. Entity lines use a list of the entity types of the server.
 * Another editor, a command or a reload can change a hologram while you edit. The page follows the
   server (long poll) and shows a toast. If you have a draft of that hologram it is flagged as a
   conflict: **See diff** (server version against yours), **Keep mine** (your version replaces theirs
-  on the next apply) or **Reload theirs** (drop your draft). A hologram deleted by someone else can
+  on the next apply) or **Use theirs** (drop your draft). A hologram deleted by someone else can
   be re-created from your version.
 * Temporary holograms (not saved to a file) are marked and cannot be renamed.
 
@@ -111,10 +126,32 @@ Import takes such a text and a name and creates a draft. Only the current file f
 | Ctrl+S | open Review & Apply (Ctrl+Enter applies inside it) |
 | `/` | focus the search |
 | `?` | shortcut help |
-| Esc | close menu, dialog or drawer |
-| Alt+Up, Alt+Down | move the focused line |
+| Esc | close a menu, popover, dialog or the review sheet, or cancel a drag |
+| Alt+Up, Alt+Down | move the focused line or action |
 | Ctrl+D | duplicate the focused line |
+| Up, Down, Enter | move through the hologram list and open the focused hologram |
+| Space | tick the focused hologram in the list (bulk actions) |
+| Menu key, Shift+F10 | context menu of the focused hologram |
 | F2 | rename the focused hologram in the list |
+| Left, Right, Home, End | switch pages when a page tab has focus |
+
+## Accessibility
+
+* Native controls and visible keyboard focus everywhere (a 3 px focus ring in the accent colour).
+  Sheets and dialogs are modal, trap Tab, close with Esc and give focus back to what opened them. The
+  page behind them is made inert.
+* Page tabs follow the tabs pattern (roving tab stop, arrow keys). The hologram list is a list with
+  `aria-current` on the open hologram. Switches use `role="switch"`, toggle buttons use
+  `aria-pressed`, the facing dial is a slider. Toasts are announced politely (errors assertively).
+* Colours are the Apple system colours for light and dark. Text contrast is at least 4.5:1 in both
+  appearances; dark mode uses the `#1c1c1e` and `#2c2c2e` steps, never pure black.
+* Sizes are in `rem`, so the browser's text size setting scales the whole page. On touch screens
+  (`pointer: coarse`) all controls are at least 44 px high.
+* `prefers-reduced-motion` turns transitions and animations off (the preview animation stays, with a
+  pause button; it starts paused), `prefers-reduced-transparency` replaces the blurred bars and
+  sheets with solid colours, `prefers-contrast: more` strengthens separators and outlines, and
+  `forced-colors` (Windows high contrast) falls back to system colours and visible borders. Safe-area
+  insets are respected on devices with a notch.
 
 ## Security notes
 
@@ -135,9 +172,9 @@ Import takes such a text and a name and creates a draft. Only the current file f
 |---|---|
 | "Session ended" | Run `/dh editor` again. It may have timed out or been closed |
 | The link does not open | Check `editor.enabled`, the port and the firewall; set `editor.public-url` if the printed host is wrong |
-| "Connection to the server lost" | The page retries with increasing delays and keeps your drafts; **Retry now** forces a try |
+| "Cannot reach the server" | The page retries with increasing delays and keeps your drafts; **Try now** forces a try |
 | A change fails with `invalid` | The field names are listed in the review; fix and apply again |
-| `conflict` | Someone changed it. Use See diff, then Keep mine or Reload theirs |
+| `conflict` | Someone changed it. Use See diff, then Keep mine or Use theirs |
 | `forbidden` | The message names the missing permission node of your account |
 | `limit` | A page, line, action or text length limit of the server was hit |
 | Texts look different in the game | The preview is an approximation: fonts, spacing and the head and entity models are not rendered |

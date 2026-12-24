@@ -1,9 +1,12 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)">
 <title>Hologram editor</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app.css">
@@ -13,13 +16,14 @@
 <div id="app" class="app">
   <header id="topbar" class="topbar" role="banner"></header>
   <aside id="sidebar" class="sidebar" aria-label="Holograms"></aside>
-  <main id="main" class="main" tabindex="-1">
-    <div class="boot"><div class="skeleton sk-title"></div><div class="skeleton sk-card"></div><div class="skeleton sk-card"></div></div>
+  <div id="navscrim" class="navscrim"></div>
+  <main id="main" class="main" tabindex="-1" aria-label="Hologram editor">
+    <div class="boot" aria-hidden="true"><div class="skeleton sk-title"></div><div class="skeleton sk-card"></div><div class="skeleton sk-card"></div></div>
   </main>
 </div>
 <div id="drawer-root"></div>
 <div id="layer" class="layer"></div>
-<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
-<noscript><p style="padding:2rem;font-family:sans-serif">The hologram editor needs JavaScript.</p></noscript>
+<div id="toasts" class="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
+<noscript><p>The hologram editor needs JavaScript. Turn it on in your browser and reload this page.</p></noscript>
 </body>
 </html>
