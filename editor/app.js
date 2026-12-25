@@ -575,8 +575,8 @@ function yamlToHologram(text, name, defs) {
 }
 
 /* ===================== state ===================== */
-const BASE = location.pathname.replace(/[^/]*$/, '');
-const SKEY = 'dh-editor:' + BASE;
+/* Every address is relative to this page, so it works below any sub-path of Soul2Web (/p/<id>/ or /editor/<id>/...). */
+const SKEY = 'dh-editor:' + location.pathname.replace(/[^/]*$/, '');
 const S = {
   st: null, orig: {}, revision: 0, drafts: {}, sel: null, page: 0, newCounter: 0,
   q: '', chip: 'all', checked: new Set(), closedWorlds: {},
@@ -586,17 +586,20 @@ const S = {
 };
 const api = {
   async call(method, path, body, opt) {
-    const init = { method, headers: {}, cache: 'no-store', credentials: 'omit' };
+    const init = { method, headers: {}, cache: 'no-store', credentials: 'same-origin' };
     if (body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(body); }
     if (opt && opt.signal) init.signal = opt.signal;
-    const res = await fetch(BASE + 'api/' + path, init);
-    if (res.status === 404 && !(opt && opt.soft404)) { closedScreen('This link is no longer active.'); throw new Error('session'); }
-    if (res.status === 401) { closedScreen('This session is no longer valid.'); throw new Error('session'); }
+    const res = await fetch('api/' + path, init);
+    /* the login belongs to Soul2Web: when it ends, the API answers 401/403 or a login page instead of JSON */
+    const ended = () => { closedScreen('Your session ended.'); return new Error('session'); };
+    if (res.status === 401 || res.status === 403 || res.redirected) throw ended();
+    if (res.ok && !/json/i.test(res.headers.get('Content-Type') || '') && res.status !== 204) throw ended();
     if (res.status === 429) { const e = new Error('Too many requests'); e.retry = Number(res.headers.get('Retry-After')) || 5; throw e; }
     let data = null;
     const txt = await res.text();
     if (txt) { try { data = JSON.parse(txt); } catch (e) { data = null; } }
     if (res.status === 404) { const e = new Error('Not found'); e.status = 404; throw e; }
+    if (res.status === 502 || res.status === 503 || res.status === 504) { const e = new Error('The server is busy or the plugin is not answering'); e.status = res.status; throw e; }
     if (!res.ok) { const e = new Error((data && data.message) || ('HTTP ' + res.status)); e.status = res.status; e.data = data; throw e; }
     return data;
   }
@@ -815,23 +818,45 @@ async function loadState(first) {
   S.loaded = true;
   prune();
 }
-async function pollLoop() {
-  for (;;) {
-    if (S.closed) return;
-    const t0 = Date.now();
-    try {
+/* Live updates: Soul2Web keeps a server-sent event stream open (`api/events`). Every `revision` event names the
+   newest revision; the changes themselves are fetched with one quick `api/poll`. Without EventSource, or after
+   five failed connections in a row, the editor asks every 5 seconds instead. */
+const live = { es: null, fails: 0, busy: false, again: false, timer: null };
+async function pullChanges() {
+  if (S.closed) return;
+  if (live.busy) { live.again = true; return; }
+  live.busy = true;
+  try {
+    do {
+      live.again = false;
       const r = await api.call('GET', 'poll?since=' + S.revision);
       netOk();
       if (r && typeof r.revision === 'number') await onPoll(r);
-      if (Date.now() - t0 < 800) await sleep(1500);
-    } catch (e) {
-      if (S.closed) return;
-      netFail(e);
-      const wait = e.retry ? e.retry * 1000 : Math.min(15000, 1000 * Math.pow(2, Math.min(S.net.attempt, 4)));
-      S.retryAt = Date.now() + wait;
-      await waitRetry(wait);
-    }
-  }
+    } while (live.again && !S.closed);
+  } catch (e) { if (!S.closed) netFail(e); }
+  finally { live.busy = false; }
+}
+function startPolling() {
+  if (live.timer) return;
+  live.timer = setInterval(() => { if (!S.closed) pullChanges(); else { clearInterval(live.timer); live.timer = null; } }, 5000);
+}
+function startLive() {
+  if (S.closed) return;
+  if (typeof EventSource !== 'function') { startPolling(); return; }
+  const es = new EventSource('api/events');
+  live.es = es;
+  es.addEventListener('open', () => { live.fails = 0; netOk(); pullChanges(); });
+  es.addEventListener('revision', ev => {
+    let n = NaN; try { n = JSON.parse(ev.data).revision; } catch (e) { /* ignore */ }
+    if (!(n <= S.revision)) pullChanges();
+  });
+  es.addEventListener('error', () => {
+    if (S.closed) { es.close(); return; }
+    live.fails++;
+    if (es.readyState === EventSource.CLOSED || live.fails >= 5) { es.close(); live.es = null; startPolling(); }
+    else if (S.net.ok) { S.net.ok = false; S.net.attempt = 1; S.net.msg = 'Reconnecting'; renderTopbar(); renderNetbar(); }
+    pullChanges(); /* also tells an ended login (401) from a dropped connection */
+  });
 }
 let retryWake = null;
 function waitRetry(ms) { return new Promise(r => { const t = setTimeout(r, ms); retryWake = () => { clearTimeout(t); r(); }; }); }
@@ -863,14 +888,21 @@ async function onPoll(r) {
 }
 function closedScreen(msg) {
   if (S.closed) return; S.closed = true;
+  if (live.es) { live.es.close(); live.es = null; }
   const prev = document.activeElement;
   const box = h('div', { class: 'closed', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'closed-t', 'aria-describedby': 'closed-d' },
-    h('div', { class: 'box' }, h('div', { class: 'glyph' }, icon('lock')), h('h2', { id: 'closed-t', tabindex: '-1' }, 'Session ended'), h('p', { id: 'closed-d' }, msg),
-      h('p', null, 'To keep editing, run ', h('code', null, '/dh editor'), ' on the server or in the game to get a new link.'),
-      h('p', { class: 'hint' }, 'Your unsaved drafts stay in this tab. They come back when you open the new link here.')));
+    h('div', { class: 'box' }, h('div', { class: 'glyph' }, icon('lock')), h('h2', { id: 'closed-t', tabindex: '-1' }, 'Session ended'), h('p', { id: 'closed-d' }, msg + ' Run /dh editor in the game again.'),
+      h('p', { class: 'hint' }, 'Your unsaved drafts stay in this tab. They come back when you open the new link here.'),
+      changedEntries().length ? h('p', null, h('button', { class: 'btn sm', type: 'button', onclick: ev => exportDrafts(ev.currentTarget) }, 'Copy drafts as JSON')) : null));
   ['topbar', 'sidebar', 'main'].forEach(i => { const e = $('#' + i); if (e) e.setAttribute('inert', ''); });
   document.body.appendChild(box); void prev;
   const t = $('#closed-t'); if (t) t.focus();
+}
+function exportDrafts(btn) {
+  const out = {}; for (const e of changedEntries()) out[e.id] = e.deleted ? { deleted: true, name: e.h.name } : e.h;
+  const text = JSON.stringify(out, null, 2);
+  const done = ok => { btn.textContent = ok ? 'Copied' : 'Copy failed'; };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), () => done(false)); else done(false);
 }
 window.addEventListener('beforeunload', ev => { if (!S.closed && changedEntries().length) { ev.preventDefault(); ev.returnValue = ''; } });
 
@@ -1000,9 +1032,10 @@ function refreshLight() {
   });
 }
 /* appearance: auto follows the system, light and dark are manual; stored in localStorage */
-function themeMode() { try { const t = localStorage.getItem('dh-editor-theme'); return t === 'light' || t === 'dark' ? t : 'auto'; } catch (e) { return 'auto'; } }
+/* the editor's own choice wins; without one it follows the choice made in Soul2Web (`s2w-theme`), then the system */
+function themeMode() { try { const t = localStorage.getItem('dh-editor-theme') || localStorage.getItem('s2w-theme'); return t === 'light' || t === 'dark' ? t : 'auto'; } catch (e) { return 'auto'; } }
 function applyTheme(m) { if (m === 'light' || m === 'dark') document.documentElement.setAttribute('data-theme', m); else document.documentElement.removeAttribute('data-theme'); }
-function setTheme(m) { applyTheme(m); try { if (m === 'auto') localStorage.removeItem('dh-editor-theme'); else localStorage.setItem('dh-editor-theme', m); } catch (e) { /* ignore */ } renderTopbar(); }
+function setTheme(m) { applyTheme(m); try { localStorage.setItem('dh-editor-theme', m); } catch (e) { /* ignore */ } renderTopbar(); }
 function themePop(btn) {
   const cur = themeMode();
   const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Appearance' }, [['auto', 'Auto', 'monitor'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']].map(([m, l, ic]) =>
@@ -1346,8 +1379,8 @@ function showHelp() {
     ['Alt+Up / Alt+Down', 'Move the focused line or action'], ['Ctrl+D', 'Duplicate the focused line'], ['Ctrl+B / Ctrl+I / Ctrl+U', 'Insert &l, &o or &n in a text line'], ['Ctrl+Enter', 'Apply, while reviewing'], ['F2', 'Rename the focused hologram'], ['Arrow keys', 'Move between holograms, pages and menu items'], ['Space', 'Tick the focused hologram for bulk actions'], ['Menu key / Shift+F10', 'Open the actions menu of the focused hologram']];
   dialog({ title: 'Keyboard shortcuts', cls: 'wide', body: h('div', null,
     h('table', { class: 'sc' }, rows.map(r => h('tr', null, h('td', null, r[0].split(' / ').map((k, i) => [i ? ' / ' : '', h('span', { class: 'kbd' }, k)])), h('td', null, r[1])))),
-    h('p', { class: 'hint' }, 'Everything you change is a draft in this browser tab until you apply it. Drafts survive a reload. The server checks every change against your permissions. The editor follows your device for light or dark mode, and for reduced motion and contrast.')),
-  buttons: [{ label: 'End session', kind: 'danger', run: async () => { const ok = await confirmDlg('End this session?', 'The link stops working. Your unsaved drafts stay in this tab.', 'End session', true); if (!ok) return false; try { await api.call('POST', 'close', {}); } catch (e) { /* ignore */ } closedScreen('You ended this session.'); } }, { label: 'Done', kind: 'primary' }] });
+    h('p', { class: 'hint' }, 'To end your editor login, run /web disconnect decentholograms in the game. Everything you change is a draft in this browser tab until you apply it. Drafts survive a reload. The server checks every change against your permissions. The editor follows your device for light or dark mode, and for reduced motion and contrast.')),
+  buttons: [{ label: 'Done', kind: 'primary' }] });
 }
 
 /* ===================== editor view ===================== */
@@ -2510,7 +2543,7 @@ async function init() {
     catch (e) { if (S.closed) return; netFail(e); await waitRetry(Math.min(15000, 1000 * Math.pow(2, Math.min(S.net.attempt, 4)))); }
   }
   renderAll();
-  pollLoop();
+  startLive();
 }
 /* tracks the pointer so that no region is re-rendered between pointerdown and click */
 (function trackPointer() {

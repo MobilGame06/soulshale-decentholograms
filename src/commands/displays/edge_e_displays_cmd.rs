@@ -81,7 +81,6 @@ impl Fx {
             engine: &IdleEngine,
             players: &NoPlayers,
             displays: &self.hub,
-            editor: &crate::editor::NoEditor,
             host: &commands::NoHost,
         };
         commands::run(&env, line).join("\n")
@@ -388,7 +387,6 @@ fn tab_completion_never_panics() {
         engine: &IdleEngine,
         players: &NoPlayers,
         displays: &fx.hub,
-        editor: &crate::editor::NoEditor,
         host: &commands::NoHost,
     };
     for spec in super::SPECS {

@@ -339,7 +339,6 @@ mod tests {
             players: &NoPlayers,
             host: &crate::commands::NoHost,
             displays: &crate::model::display::hub::DisplayHub::new(),
-            editor: &crate::editor::NoEditor,
         };
         f(&env)
     }
@@ -437,7 +436,6 @@ mod tests {
             players: &NoPlayers,
             host: &crate::commands::NoHost,
             displays: &crate::model::display::hub::DisplayHub::new(),
-            editor: &crate::editor::NoEditor,
         };
         let set = FeatureSet::new(&config);
         let out = feat(&env, &set, "reload healing_display");

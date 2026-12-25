@@ -11,6 +11,10 @@ use crate::store::StoreError;
 use crate::store::repo::{self, Deferred, WorldProbe};
 
 /// Name shown in messages.
+/// The plugin id (`plugin.toml`): what `/web disconnect` and Soul2Web call this plugin.
+pub const PLUGIN_ID: &str = "soulshale-decentholograms";
+
+/// The name in messages.
 pub const DISPLAY_NAME: &str = "DecentHolograms";
 /// The plugin version (from `Cargo.toml`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -50,13 +50,8 @@ healing-display:
   duration: 40
   appearance: '&a+ {heal}'
   height: 0
-editor:                   # the web editor, see docs/CONFIG.md
+editor:                   # the web editor (needs Soul2Web), see docs/CONFIG.md
   enabled: true
-  bind: '0.0.0.0'         # address of the listener
-  port: 8765              # 1..65535
-  public-url: ''          # e.g. https://holo.example.org (empty: http://<bind or localhost>:<port>)
-  session-minutes: 30     # idle time until a session ends, 1..1440
-  max-sessions: 8         # 1..64
   allow-delete: true      # the editor may delete holograms
   assets: true            # download the Minecraft client assets from Mojang for the preview
   client-jar: ''          # path of a client jar you placed by hand (used instead of downloading)
@@ -141,16 +136,6 @@ pub struct DisplayFeature {
 pub struct EditorConfig {
     /// Whether `/dh editor` works at all.
     pub enabled: bool,
-    /// Address the listener binds to.
-    pub bind: String,
-    /// TCP port, 1..=65535.
-    pub port: u16,
-    /// Base URL in the link (empty: built from `bind` and `port`), without a trailing slash.
-    pub public_url: String,
-    /// Idle minutes until a session ends, 1..=1440.
-    pub session_minutes: u32,
-    /// Most sessions at once, 1..=64.
-    pub max_sessions: u32,
     /// Whether the editor may delete holograms.
     pub allow_delete: bool,
     /// Whether the editor downloads and serves the Minecraft client assets for its preview.
@@ -165,11 +150,6 @@ impl Default for EditorConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            bind: "0.0.0.0".to_owned(),
-            port: 8765,
-            public_url: String::new(),
-            session_minutes: 30,
-            max_sessions: 8,
             allow_delete: true,
             assets: true,
             client_jar: String::new(),
@@ -281,6 +261,15 @@ fn at<'a>(root: &'a Value, path: &[&str]) -> Option<&'a Value> {
     path.iter().try_fold(root, |v, k| v.get(*k))
 }
 
+/// `editor:` keys of the versions with their own web server; they are read and ignored.
+const LEGACY_EDITOR_KEYS: [&str; 5] = [
+    "bind",
+    "port",
+    "public-url",
+    "session-minutes",
+    "max-sessions",
+];
+
 struct Reader<'a> {
     root: &'a Value,
     warnings: Vec<String>,
@@ -367,24 +356,12 @@ impl Reader<'_> {
 
     fn editor(&mut self, d: &EditorConfig) -> EditorConfig {
         let p = |k: &'static str| ["editor", k];
-        let mut bind = self.string(&p("bind"), &d.bind).trim().to_owned();
-        if bind.parse::<std::net::IpAddr>().is_err() {
-            self.warnings.push(format!(
-                "editor.bind: `{bind}` is not an IP address, using {}",
-                d.bind
-            ));
-            bind.clone_from(&d.bind);
-        }
-        let mut public_url = self.string(&p("public-url"), &d.public_url);
-        public_url = public_url.trim().trim_end_matches('/').to_owned();
-        if !public_url.is_empty()
-            && !(public_url.starts_with("http://") || public_url.starts_with("https://"))
-        {
-            self.warnings.push(
-                "editor.public-url: must start with http:// or https://, using the default"
-                    .to_owned(),
-            );
-            public_url.clear();
+        for key in LEGACY_EDITOR_KEYS {
+            if at(self.root, &p(key)).is_some() {
+                self.warnings.push(format!(
+                    "editor.{key} is no longer used; the web port is configured in Soul2Web"
+                ));
+            }
         }
         let client_jar = self
             .string(&p("client-jar"), &d.client_jar)
@@ -406,12 +383,6 @@ impl Reader<'_> {
         }
         EditorConfig {
             enabled: self.boolean(&p("enabled"), d.enabled),
-            bind,
-            port: u16::try_from(self.uint(&p("port"), 1, 65_535, u32::from(d.port)))
-                .unwrap_or(d.port),
-            public_url,
-            session_minutes: self.uint(&p("session-minutes"), 1, 1440, d.session_minutes),
-            max_sessions: self.uint(&p("max-sessions"), 1, 64, d.max_sessions),
             allow_delete: self.boolean(&p("allow-delete"), d.allow_delete),
             assets: self.boolean(&p("assets"), d.assets),
             client_jar,
@@ -626,16 +597,32 @@ mod tests {
     }
 
     #[test]
-    fn editor_section_is_read_and_clamped() {
-        let (c, w) = Config::from_yaml(
-            "editor:\n  enabled: false\n  bind: '127.0.0.1'\n  port: 70000\n  public-url: 'https://h.example.org/'\n  session-minutes: 0\n  max-sessions: 100\n  allow-delete: false\n",
-        );
+    fn editor_section_is_read() {
+        let (c, w) = Config::from_yaml("editor:\n  enabled: false\n  allow-delete: false\n");
         assert!(!c.editor.enabled && !c.editor.allow_delete);
-        assert_eq!(c.editor.bind, "127.0.0.1");
-        assert_eq!(c.editor.port, 65_535);
-        assert_eq!(c.editor.public_url, "https://h.example.org");
-        assert_eq!((c.editor.session_minutes, c.editor.max_sessions), (1, 64));
-        assert_eq!(w.len(), 3, "{w:?}");
+        assert!(w.is_empty(), "{w:?}");
+    }
+
+    #[test]
+    fn legacy_editor_keys_are_ignored_with_one_warning_each() {
+        let (c, w) = Config::from_yaml(
+            "editor:\n  bind: '127.0.0.1'\n  port: 70000\n  public-url: 'x'\n  session-minutes: 0\n  max-sessions: 100\n  allow-delete: false\n",
+        );
+        assert_eq!(
+            c.editor,
+            EditorConfig {
+                allow_delete: false,
+                ..EditorConfig::default()
+            }
+        );
+        assert_eq!(w.len(), 5, "{w:?}");
+        for key in LEGACY_EDITOR_KEYS {
+            let line =
+                format!("editor.{key} is no longer used; the web port is configured in Soul2Web");
+            assert_eq!(w.iter().filter(|x| **x == line).count(), 1, "{key}: {w:?}");
+        }
+        let (_, w) = Config::from_yaml("editor:\n  enabled: true\n");
+        assert!(w.is_empty(), "{w:?}");
     }
 
     #[test]
@@ -654,13 +641,6 @@ mod tests {
         assert_eq!(c.editor.assets_cache, "cache");
         let (c, _) = Config::from_yaml("");
         assert!(c.editor.assets && c.editor.client_jar.is_empty());
-    }
-
-    #[test]
-    fn editor_bad_values_keep_the_defaults() {
-        let (c, w) = Config::from_yaml("editor:\n  bind: 'not an ip'\n  public-url: 'ftp://x'\n");
-        assert_eq!(c.editor, EditorConfig::default());
-        assert_eq!(w.len(), 2, "{w:?}");
     }
 
     #[test]

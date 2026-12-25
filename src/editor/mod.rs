@@ -1,18 +1,17 @@
 //! The web editor: `/dh editor` opens a browser page for the holograms, like the LuckPerms editor
-//! does for permissions. The contract between page and plugin is `docs/EDITOR-API.md`.
+//! does for permissions. The page, the login and the HTTP are Soul2Web's; the plugin offers its
+//! routes (`docs/EDITOR-API.md`) and sends the revision changes on a live channel.
 //!
 //! Everything here is pure Rust over `std`, behind the [`Backend`] trait, so it is unit tested
-//! and run against a fake host with real sockets. The SDK is only touched in `host/editor.rs`.
+//! against a fake host. The SDK is only touched in `host/web.rs`.
 //!
-//! * [`http`]: a strict minimal HTTP/1.1 reader and writer.
-//! * [`session`]: tokens, expiry, rate limit.
+//! * [`http`]: the request and the answer of a route, as plain data.
 //! * [`revisions`]: global and per hologram revisions (also for changes made by commands).
 //! * [`json`]: the hologram JSON and its validation.
 //! * [`apply`]: one change of a batch, on the server thread, with the commands' rules.
 //! * [`assets`]: the Minecraft client assets for the preview (download, cache, serving).
 //! * [`api`]: routing and the endpoints.
-//! * [`server`]: the listener and the connection threads.
-//! * [`service`]: the lifecycle (lazy start, stop with the last session) behind [`EditorControl`].
+//! * [`service`]: the [`Editor`] the adapter holds: routes, revision events, shutdown.
 
 use std::sync::Arc;
 
@@ -26,14 +25,12 @@ pub mod assets;
 pub mod http;
 pub mod json;
 pub mod revisions;
-pub mod server;
 pub mod service;
-pub mod session;
 
 #[cfg(test)]
 mod testing;
 
-pub use session::Owner;
+pub use service::Editor;
 
 /// A unit of work for the server thread.
 pub type Job = Box<dyn FnOnce() + Send + 'static>;
@@ -91,45 +88,24 @@ pub trait Backend: Send + Sync {
     fn warn(&self, message: &str);
 }
 
-/// What `/dh editor` gets back.
+/// Who is logged in to the editor.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OpenOutcome {
-    /// The link to open.
-    Link(String),
-    /// `editor.enabled` is false.
-    Disabled,
-    /// `editor.max-sessions` is reached.
-    Limit,
-    /// The port is taken by another program.
-    PortInUse(u16),
-    /// The listener could not start (text of the error).
-    BindFailed(String),
+pub enum Owner {
+    /// The console.
+    Console,
+    /// A player, by name.
+    Player(String),
 }
 
-/// What the commands use (`/dh editor`, `/dh editor close`) and the plugin shutdown.
-pub trait EditorControl: Send + Sync {
-    /// Starts a session for the sender (and the listener when it is the first one).
-    fn open(&self, owner: &Owner) -> OpenOutcome;
-    /// Ends the sender's sessions; returns how many.
-    fn close(&self, owner: &Owner) -> usize;
-    /// Ends everything and stops the listener (plugin disable).
-    fn shutdown(&self);
-}
-
-/// An editor that is not installed (tests, and the state before the adapter registers).
-#[derive(Debug, Default, Clone, Copy)]
-pub struct NoEditor;
-
-impl EditorControl for NoEditor {
-    fn open(&self, _: &Owner) -> OpenOutcome {
-        OpenOutcome::Disabled
+impl Owner {
+    /// The name shown in the editor (`console` for the console).
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Owner::Console => "console",
+            Owner::Player(n) => n,
+        }
     }
-
-    fn close(&self, _: &Owner) -> usize {
-        0
-    }
-
-    fn shutdown(&self) {}
 }
 
 /// The editor page and its files, embedded in the plugin.

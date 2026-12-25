@@ -1,6 +1,6 @@
 # Live test checklist
 
-One ordered session on a beta.38 (or newer) Soulshale server with the plugin installed. Use a real
+One ordered session on a beta.39 (or newer) Soulshale server with the plugin installed. Use a real
 client (to see entities) and a headless bot (to join, leave, respawn, change world, click, and to
 act as a second viewer). Items marked **[verify]** are the assumptions of
 [FEASIBILITY.md](../FEASIBILITY.md) that no unit test can prove; a failure there needs a code
@@ -149,3 +149,22 @@ player without any node, `curl` on the PATH if the update checker is tested. Wat
 55. `/dh profiler start`, play for a minute with 50 holograms and animations, `/dh profiler stats`:
     the 1-tick task stays well under a millisecond per hologram batch; no log spam.
 56. No `[verify]` warning in the log and no client disconnect on any step above.
+
+## 10. Web editor on Soul2Web
+
+Needs beta.39 and the Soul2Web package (0.2.1 or newer) in `plugins/`.
+
+57. Without Soul2Web: the log has one line that the web editor is off; `/dh editor` tells the sender
+    that it needs Soul2Web; no `curl` process and no thread is started; everything else works.
+58. With Soul2Web: `/dh editor` as an operator prints a one-time link; it opens the editor; the
+    link does not work a second time. The console gets the link as text.
+59. The top bar shows the connection as live. Change a hologram with a command: the open editor
+    shows the change within a second (live channel). `/web logout` ends the live connection.
+60. Apply a batch with a create, an update, a rename and a delete; viewers see each at once. A
+    player with only `dh.command.holograms.create` gets `forbidden` for the others.
+61. Switch the editor off with `editor.enabled: false` and `/dh reload`: `/dh editor` says it is off.
+    Switch it on again: it works without a restart.
+62. Press the download of the assets: the download runs, other requests stay fast, the preview shows
+    real items. Stop the server during the download: it stops within a few seconds.
+63. Behind a reverse proxy with a sub-path the page, the live channel and the assets work.
+

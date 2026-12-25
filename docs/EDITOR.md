@@ -5,17 +5,29 @@ You change holograms as drafts in the browser, look at a live preview, review a 
 everything in one step. The protocol between page and plugin is in
 [EDITOR-API.md](EDITOR-API.md).
 
-## Opening the editor
+## Requirements and opening the editor
 
-Run `/dh editor` in the game or on the console. The plugin starts its small HTTP server (if it is not
-running yet) and prints a clickable link like `http://host:8765/e/<64 hex characters>/`. Open it in a
-browser on any machine that can reach the port.
+The editor is a page of [Soul2Web](https://github.com/megapanelcloud/soul2web) (0.2.1 or newer),
+the web interface that Soulshale plugins share. Put Soul2Web into `plugins/` next to this plugin.
+It needs Soulshale 0.1.0-beta.39 or newer, as this plugin does. Without Soul2Web the editor is off:
+the log says so once after the start, `/dh editor` tells you that it needs Soul2Web, and everything
+else of the plugin works as before.
 
-* `/dh editor close` ends all of your sessions.
-* A session ends after `editor.session-minutes` without requests (default 30). Then the page shows a
-  "Session ended" screen: run `/dh editor` again. Drafts stay in the tab (see below).
-* Settings (`config.yml`, `editor:`): `enabled`, `bind`, `port`, `public-url`, `session-minutes`,
-  `max-sessions`, `allow-delete`.
+Run `/dh editor` in the game or on the console. Soul2Web sends you a link that works once and logs
+you in with your account (players get it in the chat, the console in the answer). Open it in a
+browser. By default Soul2Web listens on `127.0.0.1:7160`, so only the server's own machine can
+open it; for other machines put a reverse proxy with HTTPS in front
+([Soul2Web's SETUP.md](https://github.com/megapanelcloud/soul2web/blob/main/docs/SETUP.md)).
+`/web` (operators) gives a login link to Soul2Web's overview, where the editor is listed too.
+
+* You need `dh.command.editor` and Soul2Web's `soul2web.use` (both are for operators by default).
+* `/dh editor close` tells you how to end the login: `/web disconnect soulshale-decentholograms`
+  ends your editor, `/web logout` all your sessions. The login also ends after Soul2Web's
+  `login.session-hours` without use. Then the page shows a "Session ended" screen: run
+  `/dh editor` again. Drafts stay in the tab (see below).
+* Settings (`config.yml`, `editor:`): `enabled`, `allow-delete` and the asset keys. The address,
+  port and limits are Soul2Web's. The old keys `bind`, `port`, `public-url`, `session-minutes` and
+  `max-sessions` are ignored with a warning.
 
 ## A tour of the page
 
@@ -113,7 +125,7 @@ and an NBT field. Entity lines use a list of the entity types of the server.
 * Every change is a draft in the browser. Changed fields get an orange mark, changed holograms a
   dot in the sidebar. Nothing reaches the server before you apply.
 * Undo and redo with Ctrl+Z and Ctrl+Y (at least 100 steps). Typing is merged into one step.
-* Drafts are kept in the browser tab (session storage, per editor link). A reload keeps them, closing
+* Drafts are kept in the browser tab (session storage). A reload keeps them, closing
   the tab drops them. Leaving the page with unsaved changes asks for confirmation.
 * Fields are checked in the page (names, ranges from the server limits) and, after a short delay,
   by the server. Problems are listed at the top of the hologram and marked at the field.
@@ -174,23 +186,25 @@ Import takes such a text and a name and creates a draft. Only the current file f
 
 ## Security notes
 
-* The link is the credential: 32 random bytes in the path. Anyone with the link acts with your
-  permissions until the session ends, so do not post it. Use `/dh editor close` when done.
-* Every change is checked on the server against the permission nodes of the user who opened the
-  session, when it is applied. The console may do everything. A player who went offline is denied.
+* The login is Soul2Web's: a one-time link, a session cookie that scripts cannot read, checked with
+  every request. Anyone who gets your link before you use it acts with your permissions until the
+  login ends, so do not post it. Use `/web disconnect soulshale-decentholograms` when done.
+* Every change is checked on the server against the permission nodes of the logged-in user, when it
+  is applied. The console may do everything. A player who went offline is denied.
   A `forbidden` result names the missing node.
-* The server speaks plain HTTP. For access over the internet put it behind a reverse proxy with TLS
-  and set `editor.public-url`; or bind it to `127.0.0.1` and use an SSH tunnel.
-* The page makes no external requests; the server sends a strict Content-Security-Policy, no CORS
-  headers, `no-store` and `no-referrer`. Requests are limited to 60 per minute per session.
+* Soul2Web speaks plain HTTP on its own port. For access over the internet put it behind a reverse
+  proxy with TLS (see its SETUP.md); without HTTPS everybody on the way can read the login.
+* The page makes no external requests; Soul2Web sends a strict Content-Security-Policy and
+  `nosniff`, and the editor's routes take JSON only.
 * Set `editor.allow-delete: false` to forbid deleting from the editor.
 
 ## Troubleshooting
 
 | Problem | What to do |
 |---|---|
-| "Session ended" | Run `/dh editor` again. It may have timed out or been closed |
-| The link does not open | Check `editor.enabled`, the port and the firewall; set `editor.public-url` if the printed host is wrong |
+| "Session ended" | Run `/dh editor` again. The login may have expired, been disconnected or ended with `/web logout` |
+| `/dh editor` says it needs Soul2Web | Put Soul2Web 0.2.1 or newer into `plugins/` and restart. The log has a line about it after the start |
+| The link does not open | Check `editor.enabled`, Soul2Web's `web.bind` and `web.port` (default `127.0.0.1:7160`, the server's machine only), its `web.public-url` behind a proxy, and the firewall |
 | "Cannot reach the server" | The page retries with increasing delays and keeps your drafts; **Try now** forces a try |
 | A change fails with `invalid` | The field names are listed in the review; fix and apply again |
 | `conflict` | Someone changed it. Use See diff, then Keep mine or Use theirs |

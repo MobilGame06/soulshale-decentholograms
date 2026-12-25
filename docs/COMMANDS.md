@@ -298,14 +298,16 @@ one timer in detail. Timer names: `render.diff`, `render.platform`, `post_proces
 
 ## /dh editor
 
-`/dh editor` (node `dh.command.editor`, default op) opens a session of the web editor and prints a
-clickable link (`http://<host>:<port>/e/<token>/`, or `editor.public-url` when set). Open it in a
-browser; the page lists every hologram and saves your changes as one batch. The console gets the
-link as text. `/dh editor close` ends all your sessions; the HTTP server stops with the last one.
+`/dh editor` (node `dh.command.editor`, default op) asks [Soul2Web](https://github.com/megapanelcloud/soul2web)
+for a one-time link to the web editor: players get it in the chat, the console in the answer. Open
+it in a browser; the page lists every hologram and saves your changes as one batch. Soul2Web
+(0.2.1 or newer, on Soulshale beta.39 or newer) owns the login, the address and the port; by
+default it listens on `127.0.0.1:7160` (see its SETUP.md for a reverse proxy).
+`/dh editor close` tells you how to end your login: `/web disconnect soulshale-decentholograms`
+(or `/web logout` for all your sessions).
 
-* The link is the key: anyone who has it can use the session with your permissions. Do not share
-  it. A session ends after `editor.session-minutes` without a request (default 30) or with
-  `/dh editor close`; at most `editor.max-sessions` (default 8) sessions exist at once.
+* The link works once and logs you in with your account; Soul2Web needs `soul2web.use` and
+  `dh.command.editor` for it. Do not share it before you use it.
 * Every change is checked when it is applied, against the permissions you have **at that moment**,
   with the nodes of the equivalent commands: `dh.command.holograms.create` / `delete` / `rename` /
   `clone` / `enable` / `disable` for those operations, and for an update one node per kind of
@@ -313,9 +315,9 @@ link as text. `/dh editor close` ends all your sessions; the HTTP server stops w
   `add` / `remove`, `dh.command.pages.add` / `addaction` ...). `dh.admin`, `dh.command` and group
   nodes grant as usual. The console may do everything. A player who went offline can change
   nothing.
-* Answers: "the editor is switched off" (`editor.enabled: false`), "too many sessions", "port in use"
-  (change `editor.port`) and "could not start" (bind error, one warning in the log; there is no
-  retry loop).
+* Answers: "the editor is switched off" (`editor.enabled: false`), or, without a fitting Soul2Web,
+  that the editor needs it (the rest of the plugin works). Soul2Web tells a user without
+  `soul2web.use` itself.
 * Configuration: the `editor:` section, see [CONFIG.md](CONFIG.md). The HTTP interface is described
   in [EDITOR-API.md](EDITOR-API.md).
 

@@ -1117,7 +1117,6 @@ mod tests {
                 engine: &IdleEngine,
                 players: &NoPlayers,
                 displays: &self.hub,
-                editor: &crate::editor::NoEditor,
                 host: &crate::commands::NoHost,
             }
         }

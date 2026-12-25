@@ -29,6 +29,8 @@ pub const ADMIN: &str = "dh.admin";
 pub const DEFAULT: &str = "dh.default";
 /// All command nodes.
 pub const COMMAND: &str = "dh.command";
+/// The node that opens the web editor (Soul2Web checks it too).
+pub const EDITOR_NODE: &str = "dh.command.editor";
 
 /// Single command nodes below `dh.command`.
 const SINGLE: &[&str] = &["reload", "list", "help", "convert", "editor"];

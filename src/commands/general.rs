@@ -34,38 +34,21 @@ pub fn run(cx: &mut Cx<'_, '_>, spec: &CommandSpec, args: &Args<'_>) -> R<()> {
 }
 
 fn editor(cx: &mut Cx<'_, '_>, spec: &CommandSpec, args: &Args<'_>) -> R<()> {
-    use crate::editor::{OpenOutcome, Owner};
-    let owner = match cx.env.player_id() {
-        None => Owner::Console,
-        Some(id) => match cx.env.players.name_of(id) {
-            Some(name) => Owner::Player(name),
-            None => return cx.fail("editor.bind_failed", &["could not read your name"]),
-        },
-    };
-    match args.get(0) {
-        None => {}
-        Some(w) if w.eq_ignore_ascii_case("close") => {
-            let n = cx.env.editor.close(&owner);
-            cx.say("editor.closed", &[&n.to_string()]);
-            return Ok(());
-        }
+    let close = match args.get(0) {
+        None => false,
+        Some(w) if w.eq_ignore_ascii_case("close") => true,
         Some(_) => return cx.fail("command.usage", &[&spec.usage()]),
+    };
+    if !cx.env.config.editor.enabled {
+        return cx.fail("editor.disabled", &[]);
     }
-    match cx.env.editor.open(&owner) {
-        OpenOutcome::Link(url) => {
-            let text = cx.env.lang.format("editor.link", &[&url]);
-            let hover = cx.env.lang.format("editor.link_hover", &[]);
-            cx.out.push(Reply::OpenUrl { text, hover, url });
-            Ok(())
-        }
-        OpenOutcome::Disabled => cx.fail("editor.disabled", &[]),
-        OpenOutcome::Limit => {
-            let max = cx.env.config.editor.max_sessions.to_string();
-            cx.fail("editor.limit", &[&max])
-        }
-        OpenOutcome::PortInUse(port) => cx.fail("editor.port_in_use", &[&port.to_string()]),
-        OpenOutcome::BindFailed(e) => cx.fail("editor.bind_failed", &[&e]),
+    if close {
+        // Logins and links are Soul2Web's: it ends an editor with `/web disconnect`.
+        cx.say("editor.closed", &[crate::plugin::PLUGIN_ID]);
+    } else {
+        cx.out.push(Reply::OpenEditor);
     }
+    Ok(())
 }
 
 fn reload(cx: &mut Cx<'_, '_>) -> R<()> {

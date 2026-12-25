@@ -147,6 +147,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cd dist
-          notes="Built against Soulshale 0.1.0-beta.38 (Minecraft 26.4.1, plugin API 1.0); needs beta.38 or newer. Put the \`.soul\` file in \`plugins/\` and start the server once; then edit \`plugins/soulshale-decentholograms/config.yml\` if you want to change the defaults. Commands are listed in docs/COMMANDS.md. The package holds the plugin for Linux (x86_64, aarch64), Windows (x86_64) and macOS (aarch64, x86_64). Verify it with \`SHA256SUMS\`."
+          notes="Built against Soulshale 0.1.0-beta.39 (Minecraft 26.4.1, plugin API 1.0); needs beta.39 or newer. The web editor (`/dh editor`) needs Soul2Web 0.2.1 or newer in `plugins/`; without it everything else works. Put the \`.soul\` file in \`plugins/\` and start the server once; then edit \`plugins/soulshale-decentholograms/config.yml\` if you want to change the defaults. Commands are listed in docs/COMMANDS.md. The package holds the plugin for Linux (x86_64, aarch64), Windows (x86_64) and macOS (aarch64, x86_64). Verify it with \`SHA256SUMS\`."
           gh release create "$GITHUB_REF_NAME" --title "soulshale-decentholograms $GITHUB_REF_NAME" \
             --notes "$notes" *.soul SHA256SUMS

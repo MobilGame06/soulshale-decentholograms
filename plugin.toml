@@ -4,6 +4,7 @@ version = "1.0.1"
 api = "1.0"
 library = "soulshale_decentholograms"
 threading = "concurrent"
+soft-depends = ["soul2web"]
 uses = ["files", "network"]
 description = "Holograms for Soulshale: a Rust re-implementation of the behaviour and file formats of DecentHolograms."
 authors = ["MobilGame06"]

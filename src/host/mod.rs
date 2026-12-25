@@ -9,7 +9,6 @@ use std::sync::Arc;
 pub mod clicks;
 pub mod commands;
 pub mod displays;
-pub mod editor;
 pub mod events;
 pub mod features;
 pub mod items;
@@ -18,6 +17,7 @@ pub mod players;
 pub mod provider;
 pub mod reload;
 pub mod resolver;
+pub mod web;
 pub mod world;
 
 use soulshale_plugin::prelude::*;
@@ -76,7 +76,7 @@ pub fn register_all(load: &mut Registrar<'_>, rt: &Arc<Runtime>) -> Result<()> {
     features::register(load, rt)?;
     provider::register(load, rt)?;
     reload::install(rt);
-    editor::register(load, rt)?;
+    web::register(load, rt)?;
     // Commands last: they need every service in its slot.
     commands::register(load, rt)?;
     Ok(())

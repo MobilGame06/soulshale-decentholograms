@@ -1333,60 +1333,53 @@ fn awkward_arguments_never_panic() {
 }
 
 #[test]
-fn editor_command_opens_a_session_and_prints_a_clickable_link() {
-    use crate::editor::{OpenOutcome, Owner};
+fn editor_command_asks_the_host_for_the_link() {
     let f = Fixture::new();
-    let rich = f.rich("editor");
-    assert_eq!(rich.len(), 1);
-    match &rich[0] {
-        crate::commands::Reply::OpenUrl { text, hover, url } => {
-            assert_eq!(url, "http://localhost:8765/e/abc/");
-            assert!(text.contains(url.as_str()));
-            assert!(hover.contains("Click"));
-        }
-        other => panic!("{other:?}"),
-    }
+    // The link is Soul2Web's: the command only says that the sender wants one.
+    assert_eq!(f.rich("editor"), vec![crate::commands::Reply::OpenEditor]);
     assert_eq!(
-        f.editor.opened.lock().unwrap().clone(),
-        vec![Owner::Player("Me".into())]
+        f.rich("editor"),
+        Fixture::new().console().rich("editor"),
+        "the console asks the same way"
     );
-    let console = Fixture::new().console();
-    console.run("editor");
-    assert_eq!(
-        console.editor.opened.lock().unwrap().clone(),
-        vec![Owner::Console]
-    );
-    for (outcome, needle) in [
-        (OpenOutcome::Disabled, "switched off"),
-        (OpenOutcome::Limit, "limit 8"),
-        (OpenOutcome::PortInUse(8765), "port 8765 is already in use"),
-        (OpenOutcome::BindFailed("denied".into()), "denied"),
-    ] {
-        let f = Fixture::new();
-        *f.editor.outcome.lock().unwrap() = outcome;
-        assert!(has(&f.run("editor"), needle), "{needle}");
-    }
+    assert_eq!(crate::commands::Reply::OpenEditor.plain(), "");
 }
 
 #[test]
-fn editor_close_ends_the_senders_sessions() {
-    use crate::editor::Owner;
-    let f = Fixture::new();
-    assert!(has(&f.run("editor close"), "Closed 2 editor session(s)"));
-    assert!(has(&f.run("editor CLOSE"), "Closed 2"));
-    assert_eq!(
-        f.editor.closed.lock().unwrap().clone(),
-        vec![Owner::Player("Me".into()); 2]
+fn editor_says_when_it_is_switched_off() {
+    let mut f = Fixture::new();
+    f.config.editor.enabled = false;
+    let out = f.run("editor");
+    assert!(has(&out, "switched off"), "{out:?}");
+    assert!(
+        f.rich("editor")
+            .iter()
+            .all(|r| *r != crate::commands::Reply::OpenEditor)
     );
-    assert!(f.editor.opened.lock().unwrap().is_empty());
+    assert!(has(&f.run("editor close"), "switched off"));
+}
+
+#[test]
+fn editor_close_points_to_soul2web() {
+    let f = Fixture::new();
+    let out = f.run("editor close");
+    assert!(
+        has(&out, "/web disconnect soulshale-decentholograms"),
+        "{out:?}"
+    );
+    assert!(has(&f.run("editor CLOSE"), "/web disconnect"));
     assert!(has(&f.run("editor nonsense"), "Usage: "));
+    assert!(
+        f.rich("editor close")
+            .iter()
+            .all(|r| *r != crate::commands::Reply::OpenEditor)
+    );
 }
 
 #[test]
 fn editor_command_needs_its_node() {
     let f = Fixture::new();
     assert!(has(&f.run_as(&|_| false, "editor"), "not allowed"));
-    assert!(f.editor.opened.lock().unwrap().is_empty());
     assert!(!has(
         &f.run_as(&|n| n == "dh.command.editor", "editor"),
         "not allowed"

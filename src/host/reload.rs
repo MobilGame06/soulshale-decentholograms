@@ -70,6 +70,8 @@ fn reload(rt: &Arc<Runtime>) -> Result<(), String> {
     let defaults = fresh.config.defaults.clone();
     let cache = fresh.config.defaults.lru_cache_size.max(5) as usize;
     rt.core.set(Arc::new(fresh));
+    // The web editor may have been switched on or off; Soul2Web is told for its notice.
+    soul2web_api::set_wanted(rt.core.get().config.editor.enabled);
     rt.colors.set(Arc::new(CachedColors::new(cache)));
 
     let r = super::world::reload_holograms(rt, &defaults)?;
@@ -102,8 +104,10 @@ pub fn install(rt: &Arc<Runtime>) {
 
 /// Removes every entity the plugin spawned and writes queued saves (plugin disable).
 pub fn shutdown(rt: &Runtime) {
-    // The editor first: its listener and threads end before the rest is torn down.
-    rt.editor.get().shutdown();
+    // The editor first: a running download ends before the rest is torn down.
+    if let Some(editor) = rt.editor.get() {
+        editor.shutdown();
+    }
     if let Some(engine) = super::events::engine() {
         let report = engine.remove_all();
         for e in report.errors {

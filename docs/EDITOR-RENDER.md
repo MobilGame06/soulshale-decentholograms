@@ -6,7 +6,7 @@ Minecraft version from Mojang, keeps it in `plugins/soulshale-decentholograms/ca
 selected files from it to the editor page. Without assets the page falls back to simple drawn
 placeholders.
 
-## Backend: asset service (`src/editor/assets.rs`, served under `/e/<token>/assets/`)
+## Backend: asset service (`src/editor/assets.rs`, served below `assets/` of the page)
 
 * Config (`editor:` section): `assets: true` (download and serve), `client-jar: ""` (path of a client
   jar the admin placed by hand; used instead of downloading), `assets-cache: "cache"`.
@@ -22,7 +22,7 @@ placeholders.
   `assets/minecraft/items/`, `assets/minecraft/blockstates/`, `assets/minecraft/font/`,
   `assets/minecraft/atlases/`, `assets/minecraft/lang/en_us.json`, `assets/minecraft/texts/`;
   reject `..`, backslashes, absolute paths, NUL; max entry 8 MiB.
-* Routes (all behind the session token): `GET assets/status` -> `{"state":"off|missing|downloading|ready|error","version":"...","message":"","progress":0.0-1.0}`;
+* Routes (all behind Soul2Web's login): `GET assets/status` -> `{"state":"off|missing|downloading|ready|error","version":"...","message":"","progress":0.0-1.0}`;
   `POST assets/prepare` starts the download when `missing`; `GET assets/f/<path under assets/minecraft/>`
   -> the file with the right content type (`image/png`, `application/json`), `Cache-Control: private,
   max-age=3600`, `404` empty if absent; `GET assets/index?prefix=textures/item/` -> JSON array of names

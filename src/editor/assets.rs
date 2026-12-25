@@ -19,7 +19,6 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::http::{Method, Request, Response};
-use super::session::hex;
 use crate::config::EditorConfig;
 
 pub mod fetch;
@@ -64,6 +63,17 @@ impl Clock for SystemClock {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs())
     }
+}
+
+/// Lower case hex.
+fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push(char::from(DIGITS[usize::from(b >> 4)]));
+        out.push(char::from(DIGITS[usize::from(b & 15)]));
+    }
+    out
 }
 
 /// The settings of the service (from `editor:` in `config.yml`).
@@ -632,8 +642,7 @@ fn percent_decode(raw: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// Answers a request below `assets/` (`rest` is the path after `assets`). The token is checked
-/// and the rate limit applied by the caller.
+/// Answers a request below `assets/` (`rest` is the path after `assets`). The login is Soul2Web's.
 #[must_use]
 pub fn route(svc: &Arc<AssetService>, req: &Request, rest: &[&str]) -> Response {
     let get = req.method == Method::Get;

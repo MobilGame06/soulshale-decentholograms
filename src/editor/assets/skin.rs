@@ -327,7 +327,7 @@ impl Skins {
         if !allowed_url(url, hosts) {
             return Err(SkinError::Upstream);
         }
-        match self.fetcher.get(url, MAX_JSON) {
+        match self.fetcher.get_quick(url, MAX_JSON) {
             Ok(b) => Ok(b),
             Err(FetchError::Status(204 | 404)) => Err(SkinError::NotFound),
             Err(_) => Err(SkinError::Upstream),
@@ -343,10 +343,13 @@ impl Skins {
         if !allowed_url(&url, TEXTURE_HOSTS) {
             return Err(SkinError::Bad("the skin is not on textures.minecraft.net"));
         }
-        let bytes = self.fetcher.get(&url, MAX_SKIN).map_err(|e| match e {
-            FetchError::Status(404) => SkinError::NotFound,
-            _ => SkinError::Upstream,
-        })?;
+        let bytes = self
+            .fetcher
+            .get_quick(&url, MAX_SKIN)
+            .map_err(|e| match e {
+                FetchError::Status(404) => SkinError::NotFound,
+                _ => SkinError::Upstream,
+            })?;
         if !valid_skin_png(&bytes) {
             return Err(SkinError::Upstream);
         }

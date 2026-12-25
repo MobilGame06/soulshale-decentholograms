@@ -16,11 +16,17 @@ treated as a derivative work and licensed under the **GPL-3.0**, like the origin
 
 ## Web editor
 
-`/dh editor` prints a link to a browser editor for holograms (like the LuckPerms editor): all
+`/dh editor` gives you a link to a browser editor for holograms (like the LuckPerms editor): all
 holograms, pages, lines, actions and flags in one page, saved as one batch that is checked by the
-same rules and permissions as the commands. The editor runs on a small built-in HTTP server that is
-only started while a session is open (`editor:` in `config.yml`; set `public-url` when the server
-is behind a proxy or a different address). See [docs/COMMANDS.md](docs/COMMANDS.md) and
+same rules and permissions as the commands. The editor is a page of
+[Soul2Web](https://github.com/megapanelcloud/soul2web), the shared web interface of Soulshale
+plugins (0.2.1 or newer): **put Soul2Web into `plugins/` to use it**. Soul2Web owns the login (`/web`
+or the one-time link of `/dh editor`), the address and the port: by default it listens on
+`127.0.0.1:7160`, so only the server's own machine can open it; for other machines use a reverse
+proxy with HTTPS (see its [SETUP](https://github.com/megapanelcloud/soul2web/blob/main/docs/SETUP.md)).
+Without Soul2Web the editor is off: the log says so once, `/dh editor` tells you that it needs
+Soul2Web, and everything else works as before. Settings: `editor:` in `config.yml`. See
+[docs/EDITOR.md](docs/EDITOR.md), [docs/COMMANDS.md](docs/COMMANDS.md) and
 [docs/EDITOR-API.md](docs/EDITOR-API.md).
 
 The editor preview draws items, heads and mobs with the Minecraft client resources. These are
@@ -41,7 +47,7 @@ centring and mob pose. Tune the spacing with `layout.text-line-height-factor` an
 `CONNECT` behind a real proxy and the converters other than HolographicDisplays are untested.
 The checklist is in [docs/testing/LIVE-TEST.md](docs/testing/LIVE-TEST.md); known gaps are in
 [docs/FEATURES-PLAN.md](docs/FEATURES-PLAN.md). Requires a Soulshale server with SDK
-`0.1.0-beta.38` or newer (Minecraft `26.4.1`, plugin API `1.0`).
+`0.1.0-beta.39` or newer (Minecraft `26.4.1`, plugin API `1.0`).
 
 ## Install
 

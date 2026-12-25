@@ -403,37 +403,6 @@ pub(crate) mod testing {
         }
     }
 
-    /// Records what `/dh editor` asked and answers with a fixed outcome.
-    pub struct RecEditor {
-        pub outcome: Mutex<crate::editor::OpenOutcome>,
-        pub opened: Mutex<Vec<crate::editor::Owner>>,
-        pub closed: Mutex<Vec<crate::editor::Owner>>,
-    }
-
-    impl Default for RecEditor {
-        fn default() -> Self {
-            RecEditor {
-                outcome: Mutex::new(crate::editor::OpenOutcome::Link(
-                    "http://localhost:8765/e/abc/".to_owned(),
-                )),
-                opened: Mutex::new(Vec::new()),
-                closed: Mutex::new(Vec::new()),
-            }
-        }
-    }
-
-    impl crate::editor::EditorControl for RecEditor {
-        fn open(&self, owner: &crate::editor::Owner) -> crate::editor::OpenOutcome {
-            self.opened.lock().unwrap().push(owner.clone());
-            self.outcome.lock().unwrap().clone()
-        }
-        fn close(&self, owner: &crate::editor::Owner) -> usize {
-            self.closed.lock().unwrap().push(owner.clone());
-            2
-        }
-        fn shutdown(&self) {}
-    }
-
     /// Fixed list of players.
     #[derive(Default)]
     pub struct FakePlayers {
@@ -503,7 +472,6 @@ pub(crate) mod testing {
         pub host: FakeHost,
         pub sender: Sender,
         pub displays: crate::model::display::hub::DisplayHub,
-        pub editor: RecEditor,
     }
 
     pub const ME: PlayerId = PlayerId(1);
@@ -536,7 +504,6 @@ pub(crate) mod testing {
                 },
                 sender: Sender::Player(ME),
                 displays: crate::model::display::hub::DisplayHub::new(),
-                editor: RecEditor::default(),
             }
         }
 
@@ -587,7 +554,6 @@ pub(crate) mod testing {
                 players: &self.players,
                 host: &self.host,
                 displays: &self.displays,
-                editor: &self.editor,
             }
         }
 

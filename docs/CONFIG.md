@@ -28,22 +28,23 @@ default and log a warning; numbers outside the range are clamped (and logged).
 
 ## editor
 
-The web editor opened with `/dh editor` (see [COMMANDS.md](COMMANDS.md#dh-editor)). The HTTP server
-only runs while a session is open. Changes of `bind` and `port` apply the next time it starts;
-`session-minutes`, `max-sessions` and `allow-delete` apply to the next `/dh editor`.
+The web editor opened with `/dh editor` (see [COMMANDS.md](COMMANDS.md#dh-editor)). It is a page of
+[Soul2Web](https://github.com/megapanelcloud/soul2web), which also owns the address, the port, the
+login and the limits (`plugins/soul2web/config.toml`). Without Soul2Web the editor is off and
+`/dh editor` says so. The keys apply at the next request; `enabled` also after `/dh reload`.
 
 | Key | Default | Range / meaning |
 |---|---|---|
-| `editor.enabled` | true | `false` switches `/dh editor` off |
-| `editor.bind` | `0.0.0.0` | IP address the listener binds to; `127.0.0.1` for local use only (then use a reverse proxy or an SSH tunnel) |
-| `editor.port` | 8765 | 1..65535; if it is taken, `/dh editor` says so and logs one warning |
-| `editor.public-url` | empty | address in the link, e.g. `https://holo.example.org` (empty: `http://<bind address or localhost>:<port>`); must start with `http://` or `https://` |
-| `editor.session-minutes` | 30 | minutes without a request until a session ends, 1..1440 |
-| `editor.max-sessions` | 8 | sessions at once, 1..64 |
+| `editor.enabled` | true | `false` switches `/dh editor` and the editor's routes off |
 | `editor.allow-delete` | true | `false`: the editor cannot delete holograms |
 | `editor.assets` | true | `false`: the editor never downloads or serves Minecraft assets (items, heads and mobs are then drawn as plain placeholders) |
 | `editor.client-jar` | empty | path of a Minecraft client jar you placed by hand (relative: inside the plugin folder); it is used instead of downloading one |
 | `editor.assets-cache` | `cache` | folder for the downloaded client jar and the skin cache; relative paths are inside the plugin folder, `..` is refused |
+
+The keys of the versions that had their own web server (`editor.bind`, `editor.port`,
+`editor.public-url`, `editor.session-minutes`, `editor.max-sessions`) are read and ignored; each
+one that is still in the file gets one warning: `editor.<key> is no longer used; the web port is
+configured in Soul2Web`. Delete them.
 
 ### Minecraft assets
 
@@ -58,10 +59,9 @@ provide. Player skins for `#HEAD:` lines are fetched only from `textures.minecra
 lookups per minute, and cached for 24 hours. A failed download is retried at the earliest after 10
 minutes.
 
-The page and the API speak plain HTTP. For a server reachable from the internet put a reverse proxy
-with HTTPS in front and set `public-url`, or keep `bind: 127.0.0.1` and use a tunnel. The token in
-the link is 256 bits of randomness; every session is limited to 60 API requests per minute (the asset files of the preview have their own
-limit of 600 per minute).
+The page and the API are served by Soul2Web on its own port, in plain HTTP unless a reverse proxy
+adds HTTPS (Soul2Web's `docs/SETUP.md`). The asset files of the preview are served like the rest of
+the API; the download runs on its own thread and does not block other requests.
 
 ## damage-display / healing-display
 

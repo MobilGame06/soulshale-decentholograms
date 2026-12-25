@@ -1,7 +1,7 @@
 # Architecture
 
 `soulshale-decentholograms` re-implements the behaviour and the file formats of DecentHolograms for
-Soulshale (SDK `soulshale-plugin`, tag `v0.1.0-beta.38+mc26.4.1`). The behaviour is specified in
+Soulshale (SDK `soulshale-plugin`, tag `v0.1.0-beta.39+mc26.4.1`). The behaviour is specified in
 [FEATURES.md](FEATURES.md); what the SDK can and cannot do is in [FEASIBILITY.md](FEASIBILITY.md);
 which work package owns which feature is in [FEATURES-PLAN.md](FEATURES-PLAN.md).
 
@@ -445,11 +445,17 @@ dependencies without asking, no `unwrap()` on user input, no `todo!()`.
 
 ## Web editor (`src/editor/`)
 
-`/dh editor` creates a session and starts a small HTTP server on demand (`editor::service`). The
-whole module is pure `std` behind the `editor::Backend` trait and is tested with a fake host and
-loopback sockets (`editor/testing.rs`); the SDK is touched only in `host/editor.rs`, which
-implements `Backend` and runs the jobs the HTTP threads queue on the 1-tick task, so every
-change is applied on the server thread (`editor::apply`, with the validation, edit lock, save and
-engine refresh of the commands). Revisions are found by comparing the `Arc` snapshots of the
-registry (`editor::revisions`), so changes by commands and reloads are seen too. The contract is
+The editor is a page of Soul2Web (`soul2web-api`, tag `v0.2.1`), which does the login, the
+permission of the page, the HTTP and the limits. `/dh editor` is a normal command whose reply
+`Reply::OpenEditor` the host answers with `soul2web_api::send_editor`. The whole `editor` module is
+pure `std` behind the `editor::Backend` trait and is tested with a fake host and plain requests
+(`editor/testing.rs`, no sockets). The SDK is touched only in `host/web.rs`, which implements
+`Backend`, registers the page files and the routes with `load.web(...)`, turns Soul2Web's request into
+an `editor::http::Request` and back, and runs the jobs the web threads queue on the 1-tick task, so
+every change is applied on the server thread (`editor::apply`, with the validation, edit lock, save
+and engine refresh of the commands). The same task looks at the revision twice a second while
+somebody watches and sends it on the live channel `dh` (`Live::retain_event`); the browser then
+asks `api/poll`, which never waits (a web handler must not hold one of Soul2Web's 4 lanes for
+25 seconds). Revisions are found by comparing the `Arc` snapshots of the registry
+(`editor::revisions`), so changes by commands and reloads are seen too. The contract is
 [EDITOR-API.md](EDITOR-API.md).

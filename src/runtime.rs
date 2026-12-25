@@ -2,13 +2,13 @@
 //! `Arc`s they need into their closures. Only the coordinator adds fields; a work package that
 //! needs another shared object asks for it (see `docs/ARCHITECTURE.md`).
 
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use crate::contracts::{
     EngineControl, HologramEdit, IdleEngine, MemoryRegistry, NoPersist, NoPlayers, Persist,
     PlayerDirectory,
 };
-use crate::editor::{EditorControl, NoEditor};
+use crate::editor::Editor;
 use crate::engine::click::{ClickCooldown, ClickIndex};
 use crate::engine::tick::TickState;
 use crate::model::animation::{FrameSource, NoAnimations};
@@ -68,8 +68,8 @@ pub struct Runtime {
     pub engine: Slot<dyn EngineControl>,
     /// File persistence (WP1 installs the file-backed one).
     pub persist: Slot<dyn Persist>,
-    /// The web editor (`/dh editor`); the host adapter installs the real service.
-    pub editor: Arc<Slot<dyn EditorControl>>,
+    /// The web editor behind Soul2Web; the host adapter sets it once.
+    pub editor: OnceLock<Arc<Editor>>,
     /// Online players (WP4 installs the SDK directory).
     pub players: Arc<Slot<dyn PlayerDirectory>>,
     /// Host placeholder resolution (WP2).
@@ -114,7 +114,7 @@ impl Runtime {
             backend: Arc::new(Slot::new(Arc::new(NotImplementedBackend::default()))),
             engine: Slot::new(Arc::new(IdleEngine)),
             persist: Slot::new(Arc::new(NoPersist)),
-            editor: Arc::new(Slot::new(Arc::new(NoEditor))),
+            editor: OnceLock::new(),
             players: Arc::new(Slot::new(Arc::new(NoPlayers))),
             resolver: Arc::new(Slot::new(Arc::new(NoPlaceholders))),
             colors: Arc::new(Slot::new(Arc::new(HexColors))),

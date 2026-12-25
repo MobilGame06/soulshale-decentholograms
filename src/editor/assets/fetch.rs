@@ -41,6 +41,15 @@ pub trait Fetcher: Send + Sync {
     /// [`FetchError`].
     fn get(&self, url: &str, max: u64) -> Result<Vec<u8>, FetchError>;
 
+    /// Like [`Fetcher::get`], for answers a visitor waits for (skins): it gives up after a few
+    /// seconds, because Soul2Web gives a route ten seconds in all.
+    ///
+    /// # Errors
+    /// [`FetchError`].
+    fn get_quick(&self, url: &str, max: u64) -> Result<Vec<u8>, FetchError> {
+        self.get(url, max)
+    }
+
     /// `GET`s a large answer into the file `dest` (`200` only, at most `max` bytes), calling
     /// `progress` with the bytes received so far. The file is removed on failure.
     ///
@@ -82,11 +91,12 @@ fn exit_error(code: Option<i32>) -> FetchError {
     }
 }
 
-impl Fetcher for Curl {
-    fn get(&self, url: &str, max: u64) -> Result<Vec<u8>, FetchError> {
+impl Curl {
+    fn get_within(url: &str, max: u64, seconds: u64) -> Result<Vec<u8>, FetchError> {
         // The body is followed by "\n<status>" (curl's write-out), so the status is known
         // without `--fail` treating a redirect as success.
-        let mut child = base_command(max, 30)
+        let mut child = base_command(max, seconds)
+            .args(["--connect-timeout", &seconds.min(10).to_string()])
             .args(["-w", "\n%{http_code}"])
             .arg(url)
             .stdout(Stdio::piped())
@@ -121,6 +131,16 @@ impl Fetcher for Curl {
             return Err(FetchError::TooLarge);
         }
         Ok(body)
+    }
+}
+
+impl Fetcher for Curl {
+    fn get(&self, url: &str, max: u64) -> Result<Vec<u8>, FetchError> {
+        Curl::get_within(url, max, 30)
+    }
+
+    fn get_quick(&self, url: &str, max: u64) -> Result<Vec<u8>, FetchError> {
+        Curl::get_within(url, max, 3)
     }
 
     fn download(

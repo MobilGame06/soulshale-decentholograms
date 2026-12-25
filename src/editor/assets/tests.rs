@@ -123,8 +123,9 @@ fn req(method: Method, query: &str) -> Request {
         method,
         path: String::new(),
         query: query.to_owned(),
-        headers: Vec::new(),
+        json: false,
         body: Vec::new(),
+        owner: crate::editor::Owner::Console,
     }
 }
 

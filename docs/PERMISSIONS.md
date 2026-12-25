@@ -28,4 +28,6 @@ against the permissions of the session owner at that moment, using the nodes of 
 commands (`dh.command.holograms.create`, `.delete`, `.rename`, `.clone`, `.enable`, `.disable`,
 `.move`, `.setfacing`, ..., `dh.command.lines.*`, `dh.command.pages.*`); see
 [COMMANDS.md](COMMANDS.md#dh-editor). Give `dh.command.editor` only to people who may edit
-holograms: the session link works like a login for as long as it lives.
+holograms: the link works like a login for as long as the Soul2Web session lives. Soul2Web
+checks `soul2web.use` and `dh.command.editor` itself, by the exact node (a user who only has
+`dh.admin` or `dh.command` is let in by the command but not by Soul2Web: give the node itself).

@@ -7,7 +7,6 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
@@ -15,13 +14,15 @@ use super::apply::{self, ApplyEnv};
 use super::http::{Method, Request, Response};
 use super::json::{self as hjson, ACTION_TYPES, FLAG_HELP, FieldError};
 use super::service::Shared;
-use super::session::{Bucket, Owner, Touch, looks_like_token};
-use super::{TeleportFailure, assets, pages};
+use super::{Owner, TeleportFailure, assets};
 use crate::commands::args::MAX_COORD;
 use crate::commands::cx::MAX_NAME_LEN;
 use crate::model::ClickType;
 use crate::model::animation::BUILTINS;
 use crate::perms;
+
+/// The live channel (`api/events`) the revision changes go to.
+pub const CHANNEL: &str = "dh";
 
 /// Most changes of one apply request.
 pub const MAX_CHANGES: usize = 500;
@@ -72,100 +73,30 @@ fn parse_body(req: &Request) -> Result<Value, Response> {
 
 /// Answers one request.
 pub fn handle(shared: &Arc<Shared>, req: &Request) -> Response {
-    let segments: Vec<&str> = req.path.split('/').collect();
-    // "" "e" <token> rest...
-    let ["", "e", token, rest @ ..] = &segments[..] else {
-        return Response::empty(404);
-    };
-    if !looks_like_token(token) {
-        return Response::empty(404);
-    }
-    let bucket = if rest.first() == Some(&"assets") {
-        Bucket::Assets
-    } else {
-        Bucket::Api
-    };
-    let touch = {
-        let mut s = shared
-            .sessions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        s.touch_in(token, Instant::now(), bucket)
-    };
-    let owner = match touch {
-        None => return Response::empty(404),
-        Some(Touch::Limited(wait)) => {
-            let mut r = Response::error(429, "rate_limited", "too many requests");
-            r.retry_after = Some(wait);
-            return r;
-        }
-        Some(Touch::Ok(owner)) => owner,
-    };
-    route(shared, req, token, &owner, rest)
+    let rest: Vec<&str> = req.path.trim_start_matches('/').split('/').collect();
+    route(shared, req, &req.owner, &rest)
 }
 
-fn route(
-    shared: &Arc<Shared>,
-    req: &Request,
-    token: &str,
-    owner: &Owner,
-    rest: &[&str],
-) -> Response {
+fn route(shared: &Arc<Shared>, req: &Request, owner: &Owner, rest: &[&str]) -> Response {
     let get = req.method == Method::Get;
     let post = req.method == Method::Post;
     let wrong_method = || Response::error(405, "method_not_allowed", "wrong method for this path");
+    // A route that changes or reads a body takes JSON only: a plain HTML form cannot send it.
+    let unsupported = || Response::error(415, "unsupported_media_type", "send application/json");
+    let json_only = |run: &dyn Fn() -> Response| if req.json { run() } else { unsupported() };
     match rest {
-        [""] => {
-            if get {
-                Response::asset("text/html; charset=utf-8", pages::INDEX_HTML)
-            } else {
-                wrong_method()
-            }
-        }
-        ["app.css"] => {
-            if get {
-                Response::asset("text/css; charset=utf-8", pages::APP_CSS)
-            } else {
-                wrong_method()
-            }
-        }
-        ["app.js"] => {
-            if get {
-                Response::asset("text/javascript; charset=utf-8", pages::APP_JS)
-            } else {
-                wrong_method()
-            }
-        }
-        [name @ ("mc-assets.js" | "mc3d.js" | "mobs.js" | "mcfont.js")] => {
-            if get {
-                let text = match *name {
-                    "mc-assets.js" => pages::MC_ASSETS_JS,
-                    "mc3d.js" => pages::MC3D_JS,
-                    "mobs.js" => pages::MOBS_JS,
-                    _ => pages::MCFONT_JS,
-                };
-                Response::asset("text/javascript; charset=utf-8", text)
-            } else {
-                wrong_method()
-            }
-        }
+        ["assets", "prepare"] if post && !req.json => unsupported(),
         ["assets", tail @ ..] => assets::route(&shared.assets, req, tail),
         ["api", "state"] if get => state(shared, owner),
-        ["api", "poll"] if get => poll(shared, req, token),
+        ["api", "events"] if get => Response::events(CHANNEL),
+        ["api", "poll"] if get => poll(shared, req),
         ["api", "hologram", name] if get => hologram(shared, name),
-        ["api", "apply"] if post => apply_batch(shared, req, owner),
-        ["api", "validate"] if post => validate(shared, req),
-        ["api", "teleport"] if post => teleport(shared, req, owner),
-        ["api", "close"] if post => {
-            shared
-                .sessions
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .close(token);
-            Response::json(200, &json!({"ok": true}))
-        }
-        ["api", "state" | "poll" | "hologram", ..]
-        | ["api", "apply" | "validate" | "teleport" | "close"] => wrong_method(),
+        ["api", "apply"] if post => json_only(&|| apply_batch(shared, req, owner)),
+        ["api", "validate"] if post => json_only(&|| validate(shared, req)),
+        ["api", "teleport"] if post => json_only(&|| teleport(shared, req, owner)),
+        ["api", "state" | "events" | "poll"]
+        | ["api", "hologram", _]
+        | ["api", "apply" | "validate" | "teleport"] => wrong_method(),
         _ => Response::empty(404),
     }
 }
@@ -246,6 +177,7 @@ fn build_state(s: &Shared, owner: &Owner, assets: Value) -> Value {
         "user": {"name": owner.name(), "console": *owner == Owner::Console, "can": user_can},
         "assets": assets,
         "revision": revision,
+        "live": true,
         "limits": {
             "maxName": MAX_NAME_LEN,
             "coordinate": MAX_COORD,
@@ -293,7 +225,8 @@ fn hologram(shared: &Arc<Shared>, name: &str) -> Response {
     Response::json(200, &hjson::hologram_to_json(&h, revision))
 }
 
-fn poll(shared: &Arc<Shared>, req: &Request, token: &str) -> Response {
+/// What changed since a revision. It answers at once: the live channel says when to ask.
+fn poll(shared: &Arc<Shared>, req: &Request) -> Response {
     let since = match req.query_param("since") {
         None => 0,
         Some(v) => match v.parse::<u64>() {
@@ -301,33 +234,20 @@ fn poll(shared: &Arc<Shared>, req: &Request, token: &str) -> Response {
             Err(_) => return bad("since must be a whole number"),
         },
     };
-    let deadline = Instant::now() + shared.tuning.poll_max;
-    loop {
-        let registry = shared.backend.registry();
-        let revision = shared.revisions.sync(&*registry);
-        if revision < since {
-            // The plugin restarted since the editor loaded its state: it must load it again.
-            return Response::json(
-                200,
-                &json!({"revision": revision, "changed": [], "removed": [], "reset": true}),
-            );
-        }
-        let timed_out = Instant::now() >= deadline;
-        let ended = shared.shutdown.load(Ordering::SeqCst)
-            || !shared
-                .sessions
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .contains(token, Instant::now());
-        if revision > since || timed_out || ended {
-            let c = shared.revisions.since(since);
-            return Response::json(
-                200,
-                &json!({"revision": c.revision, "changed": c.changed, "removed": c.removed}),
-            );
-        }
-        std::thread::sleep(shared.tuning.poll_step.min(Duration::from_millis(500)));
+    let registry = shared.backend.registry();
+    let revision = shared.revisions.sync(&*registry);
+    if revision < since {
+        // The plugin restarted since the editor loaded its state: it must load it again.
+        return Response::json(
+            200,
+            &json!({"revision": revision, "changed": [], "removed": [], "reset": true}),
+        );
     }
+    let c = shared.revisions.since(since);
+    Response::json(
+        200,
+        &json!({"revision": c.revision, "changed": c.changed, "removed": c.removed}),
+    )
 }
 
 fn apply_batch(shared: &Arc<Shared>, req: &Request, owner: &Owner) -> Response {
